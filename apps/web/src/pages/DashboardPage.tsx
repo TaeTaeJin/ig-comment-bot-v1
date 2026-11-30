@@ -6,8 +6,7 @@ import { autoDmsOptions, rememberAutoDm, updateAutoDm } from '../api/autoDms';
 import { accountOptions } from '../api/dashboard';
 import { logout } from '../api/session';
 import { ActivityFeed } from '../components/ActivityFeed';
-import { caption } from '../components/AutoDmEditor';
-import { Card, ErrorText, Narrow, PrimaryButton, Screen, SecondaryButton, Thumb } from '../components/ui';
+import { caption, Card, ErrorText, Narrow, PrimaryButton, QueryStatus, Screen, SecondaryButton, Thumb } from '../components/ui';
 
 const Header = styled.header`
   margin: 0 -18px 26px;
@@ -81,11 +80,7 @@ export function DashboardPage() {
   const add = () => navigate('/automations/new');
   const items = autoDms.data?.autoDms ?? [];
   return <Screen><Header><h1>댓글 자동 DM</h1>{username && <p>@{username} 연결됨</p>}</Header><Narrow>
-    {autoDms.isPending && <Card style={{ padding: 24 }}><p>불러오는 중…</p></Card>}
-    {autoDms.isError && <Card style={{ padding: 24 }}>
-      <ErrorText role="alert">자동 DM 목록을 불러오지 못했어요.</ErrorText>
-      <SecondaryButton type="button" style={{ marginTop: 16 }} onClick={() => void autoDms.refetch()}>다시 불러오기</SecondaryButton>
-    </Card>}
+    <QueryStatus query={autoDms} errorText="자동 DM 목록을 불러오지 못했어요." />
     {autoDms.isSuccess && items.length === 0 && <Empty><span aria-hidden="true">✦</span><h2>첫 자동 DM을 만들어보세요</h2><p>게시글을 고르고 보낼 메시지만 적으면 준비가 끝나요.</p><PrimaryButton type="button" onClick={add}>자동 DM 추가</PrimaryButton></Empty>}
     {autoDms.isSuccess && items.length > 0 && <>
       <PrimaryButton type="button" onClick={add}>자동 DM 추가</PrimaryButton>

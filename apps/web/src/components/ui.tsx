@@ -126,3 +126,25 @@ export const Thumb = styled.div<{ boxSize?: number }>`
   background: ${({ theme }) => theme.colors.brandSoft};
   img { display: block; width: 100%; height: 100%; object-fit: cover; }
 `;
+
+/** 게시글 캡션을 한 줄로 줄입니다. 목록·활동·편집 화면이 같은 규칙을 씁니다. */
+export function caption(text: string | null, max = 60) {
+  if (!text) return '캡션 없는 게시글';
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max)}…` : line;
+}
+
+/** 화면 단위 쿼리의 "불러오는 중 / 실패 + 다시 불러오기" 카드. 성공이면 아무것도 그리지 않습니다. */
+export function QueryStatus({ query, loadingText = '불러오는 중…', errorText }: {
+  query: { isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown };
+  loadingText?: string;
+  /** 생략하면 서버가 준 오류 문구를 그대로 보여줍니다. */
+  errorText?: string;
+}) {
+  if (query.isPending) return <Card style={{ padding: 24 }}><p>{loadingText}</p></Card>;
+  if (!query.isError) return null;
+  return <Card style={{ padding: 24 }}>
+    <ErrorText role="alert">{errorText ?? query.error?.message}</ErrorText>
+    <SecondaryButton type="button" style={{ marginTop: 16 }} onClick={() => void query.refetch()}>다시 불러오기</SecondaryButton>
+  </Card>;
+}

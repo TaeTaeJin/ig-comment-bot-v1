@@ -56,7 +56,7 @@ beforeEach(() => {
     if (path === '/api/auth/me') return Response.json(user);
     if (path === '/api/automations' && method === 'GET') return Response.json({ autoDms, defaultPrivateReplyText: DEFAULT_REPLY });
     if (path === '/api/posts') return Response.json({ posts });
-    if (path === '/api/account') return Response.json({ account: { username: 'my_shop', connectedSince: '2026-10-01T00:00:00Z' } });
+    if (path === '/api/account') return Response.json({ account: { username: 'my_shop' } });
     if (eventPages[path]) return Response.json(eventPages[path]);
     if (path === '/api/automations' && method === 'POST') {
       const created = autoDm({ id: `c${autoDms.length + 1}`, mediaId: body.mediaId, caption: `게시글 ${body.mediaId}`, ...body });

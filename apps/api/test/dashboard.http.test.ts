@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { fakeAuthPrisma, operatorBearer, sessionCookie, testJwt } from './session-fixture.ts';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { AUTH_PRISMA, AuthService, type AuthPrisma } from '../src/auth/auth.service.ts';
+import { AUTH_PRISMA, AuthService } from '../src/auth/auth.service.ts';
 import { DashboardModule } from '../src/dashboard/dashboard.module.ts';
 import { DASHBOARD_PRISMA, EVENTS_PAGE_SIZE } from '../src/dashboard/dashboard.service.ts';
 
-const SECRET = 'test-only-jwt-secret-at-least-32-bytes';
 const accounts = [
   { userId: 'user-1', igAccountId: 'account-1', username: 'shop_one' },
   { userId: 'user-2', igAccountId: 'account-2', username: 'shop_two' },
@@ -37,19 +37,13 @@ const row = (n: number, over: Partial<Row> = {}): Row => ({
 beforeEach(async () => {
   rows = [];
   calls = [];
-  const authPrisma = {
-    user: { findUnique: async ({ where }: { where: { id: string } }) =>
-      accounts.some(a => a.userId === where.id) ? { id: where.id, email: null, passwordHash: null, status: 'ACTIVE', createdAt: new Date(0), updatedAt: new Date(0) } : null },
-    igAccount: { findFirst: async ({ where }: { where: { id: string; userId: string } }) =>
-      accounts.find(a => a.igAccountId === where.id && a.userId === where.userId) ? { id: where.id } : null },
-  } as unknown as AuthPrisma;
   // The fake applies only account scoping, the keyset cursor and paging; the feed filter
   // itself is asserted on the recorded query so the test doesn't re-implement Prisma.
   const dashboardPrisma = {
     igAccount: {
       findUnique: async ({ where }: { where: { id: string } }) => {
         const account = accounts.find(a => a.igAccountId === where.id);
-        return account ? { username: account.username, subscribedAt: new Date('2026-10-01T00:00:00Z'), createdAt: new Date(0) } : null;
+        return account ? { username: account.username } : null;
       },
     },
     event: {
@@ -65,11 +59,10 @@ beforeEach(async () => {
       },
     },
   };
-  const jwt = new JwtService({ secret: SECRET, signOptions: { expiresIn: '7d' } });
   const module = await Test.createTestingModule({ imports: [DashboardModule] })
-    .overrideProvider(AUTH_PRISMA).useValue(authPrisma)
+    .overrideProvider(AUTH_PRISMA).useValue(fakeAuthPrisma(accounts))
     .overrideProvider(DASHBOARD_PRISMA).useValue(dashboardPrisma)
-    .overrideProvider(JwtService).useValue(jwt)
+    .overrideProvider(JwtService).useValue(testJwt())
     .compile();
   auth = module.get(AuthService);
   app = module.createNestApplication();
@@ -77,21 +70,20 @@ beforeEach(async () => {
 });
 afterEach(async () => { await app?.close(); });
 
-const cookieFor = async (index: number) =>
-  `ig_session=${await auth.issueInstagramSession(accounts[index]!.userId, accounts[index]!.igAccountId)}`;
+const cookieFor = (index: number) => sessionCookie(auth, accounts[index]!);
 const http = () => request(app.getHttpServer());
 
 describe('dashboard API', () => {
   test('requires an Instagram session', async () => {
     await http().get('/api/account').expect(401);
     await http().get('/api/events').expect(401);
-    const bearer = await new JwtService({ secret: SECRET }).signAsync({ sub: 'user-1' });
+    const bearer = await operatorBearer('user-1');
     await http().get('/api/events').set('Authorization', `Bearer ${bearer}`).expect(403);
   });
 
   test('account header shows only the session account', async () => {
     const result = await http().get('/api/account').set('Cookie', await cookieFor(1)).expect(200).expect('Cache-Control', 'no-store');
-    expect(result.body).toEqual({ account: { username: 'shop_two', connectedSince: '2026-10-01T00:00:00.000Z' } });
+    expect(result.body).toEqual({ account: { username: 'shop_two' } });
   });
 
   test('feed is scoped to the session account, hides noise and never returns igsid or error codes', async () => {
@@ -105,7 +97,7 @@ describe('dashboard API', () => {
       igAccountId: 'account-1',
       OR: [
         { type: { in: ['PRIVATE_REPLY_SENT', 'USER_REPLIED', 'FOLLOW_UP_SENT', 'FAILED'] } },
-        { type: 'COMMENT_SKIPPED', skipReason: { notIn: ['SELF_COMMENT', 'ECHO', 'ACCOUNT_MISMATCH'] } },
+        { type: 'COMMENT_SKIPPED', OR: [{ skipReason: null }, { skipReason: { notIn: ['SELF_COMMENT', 'ECHO', 'ACCOUNT_MISMATCH'] } }] },
       ],
     });
     expect(Object.keys(calls[0]!.select)).not.toEqual(expect.arrayContaining(['igsid']));
@@ -117,6 +109,13 @@ describe('dashboard API', () => {
       nextCursor: null,
     });
     expect(JSON.stringify(result.body)).not.toMatch(/igsid|someone_else|190/);
+  });
+
+  test('a skip recorded without a reason is still listed, with a null reason', async () => {
+    rows = [row(1, { type: 'COMMENT_SKIPPED', skipReason: null })];
+    const result = await http().get('/api/events').set('Cookie', await cookieFor(0)).expect(200);
+    // NOT IN alone would drop this row in SQL; the null branch in the query shape is pinned by the test above.
+    expect(result.body.events).toEqual([expect.objectContaining({ id: 'e001', type: 'COMMENT_SKIPPED', skipReason: null })]);
   });
 
   test('pages with an opaque keyset cursor', async () => {

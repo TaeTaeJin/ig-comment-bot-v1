@@ -45,9 +45,14 @@ export type HandlerContext = {
   now?: () => number;
 };
 
-export type EventInput = {
-  type: EventType;
-  skipReason?: SkipReason | undefined;
+/**
+ * 건너뜀은 반드시 이유를 가집니다 — "왜 DM 이 안 갔지?" 에 답하는 열이라
+ * 이유 없는 COMMENT_SKIPPED 는 타입 단계에서 막습니다 (불변식 5).
+ */
+export type EventInput = (
+  | { type: 'COMMENT_SKIPPED'; skipReason: SkipReason }
+  | { type: Exclude<EventType, 'COMMENT_SKIPPED'>; skipReason?: undefined }
+) & {
   campaignId?: string | undefined;
   mediaId?: string | undefined;
   igsid?: string | undefined;

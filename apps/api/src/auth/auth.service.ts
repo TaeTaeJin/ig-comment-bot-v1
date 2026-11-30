@@ -7,6 +7,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import type { PrismaClient, User } from '../generated/prisma/client.ts';
 import { hashPassword, verifyPassword } from './password.ts';
+import { isUniqueViolation } from '../prisma/errors.ts';
 
 export const AUTH_PRISMA = Symbol('AUTH_PRISMA');
 
@@ -14,11 +15,6 @@ export type AuthPrisma = Pick<PrismaClient, 'user' | 'igAccount'>;
 export type PublicUser = Pick<User, 'id' | 'email' | 'status' | 'createdAt'>;
 
 type Credentials = { email?: unknown; password?: unknown };
-
-function isUniqueViolation(cause: unknown): boolean {
-  return typeof cause === 'object' && cause !== null && 'code' in cause
-    && (cause as { code?: unknown }).code === 'P2002';
-}
 
 function parseCredentials(input: Credentials): { email: string; password: string } {
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
@@ -72,10 +68,6 @@ export class AuthService {
       accessToken: await this.jwt.signAsync({ sub: user.id }),
       user: publicUser(user),
     };
-  }
-
-  async authenticate(token: string, requireInstagramSession = false): Promise<PublicUser> {
-    return (await this.authenticateSession(token, requireInstagramSession)).user;
   }
 
   /**

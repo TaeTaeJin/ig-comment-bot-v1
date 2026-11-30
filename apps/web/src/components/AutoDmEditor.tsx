@@ -2,7 +2,7 @@ import styled from '@emotion/styled';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { autoDmFormSchema, toAutoDmSettings, type AutoDmForm, type AutoDmSettings } from '@ig/shared';
 import { useForm } from 'react-hook-form';
-import { Card, ErrorText, Field, Hint, Label, PrimaryButton, Thumb, TextArea } from './ui';
+import { caption, Card, ErrorText, Field, Hint, Label, PrimaryButton, Thumb, TextArea } from './ui';
 
 const Post = styled.div`
   display: flex;
@@ -20,12 +20,6 @@ const Advanced = styled.details`
 `;
 
 export type EditorPost = { permalink: string; caption: string | null; thumbnailUrl: string | null };
-
-export function caption(text: string | null, max = 60) {
-  if (!text) return '캡션 없는 게시글';
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > max ? `${line.slice(0, max)}…` : line;
-}
 
 export function AutoDmEditor({ post, initial, defaultPrivateReplyText, submitLabel, pending, error, onSubmit }: {
   post: EditorPost;

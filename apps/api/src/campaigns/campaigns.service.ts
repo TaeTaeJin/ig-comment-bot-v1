@@ -2,6 +2,7 @@ import { BadRequestException, BadGatewayException, ConflictException, NotFoundEx
 import type { Campaign, PrismaClient } from '../generated/prisma/client.ts';
 import type { InstagramMedia } from '../instagram/client.ts';
 import { InstagramApiError } from '../instagram/errors.ts';
+import { isRecordNotFound, isUniqueViolation } from '../prisma/errors.ts';
 import { resolveTemplates } from '../processing/templates.ts';
 
 /**
@@ -22,10 +23,10 @@ export type CampaignsPrisma = Pick<PrismaClient, 'campaign' | 'igAccount'>;
 /** 계정의 최근 게시글 목록. 기본 구현은 media-source.ts, 테스트는 가짜를 주입합니다. */
 export type MediaSource = { list(igAccountId: string): Promise<InstagramMedia[]> };
 
-export const FOLLOW_UP_MAX = 1000; // Instagram 텍스트 메시지 상한
-export const PRIVATE_REPLY_MAX = 1000;
-export const KEYWORDS_MAX = 20;
-export const KEYWORD_MAX = 50;
+// packages/shared 의 AUTO_DM_* 와 같은 값입니다 (API 는 CJS 라 shared 를 import 하지 않습니다).
+const AUTO_DM_TEXT_MAX = 1000; // Instagram 텍스트 메시지 상한
+const AUTO_DM_KEYWORDS_MAX = 20;
+const AUTO_DM_KEYWORD_MAX = 50;
 
 export type AutoDmView = {
   id: string;
@@ -43,7 +44,8 @@ export type AutoDmView = {
 
 export type PostView = InstagramMedia & { autoDm: { id: string; enabled: boolean } | null };
 
-type Body = Record<string, unknown> | null | undefined;
+/** 컨트롤러가 받은 JSON 본문. 형식은 이 서비스가 직접 검사합니다. */
+export type JsonBody = Record<string, unknown> | null | undefined;
 type Settings = { followUpText?: string; privateReplyText?: string | null; triggerKeywords?: string[]; enabled?: boolean };
 
 function view(row: Campaign): AutoDmView {
@@ -62,14 +64,10 @@ function view(row: Campaign): AutoDmView {
   };
 }
 
-function isUniqueViolation(cause: unknown): boolean {
-  return typeof cause === 'object' && cause !== null && (cause as { code?: unknown }).code === 'P2002';
-}
-
 function parseFollowUp(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) throw new BadRequestException('보낼 DM을 입력해주세요');
-  if (text.length > FOLLOW_UP_MAX) throw new BadRequestException(`보낼 DM은 ${FOLLOW_UP_MAX}자 이하여야 해요`);
+  if (text.length > AUTO_DM_TEXT_MAX) throw new BadRequestException(`보낼 DM은 ${AUTO_DM_TEXT_MAX}자 이하여야 해요`);
   return text;
 }
 
@@ -78,7 +76,7 @@ function parsePrivateReply(value: unknown): string | null {
   if (value === null) return null;
   if (typeof value !== 'string') throw new BadRequestException('첫 확인 메시지 형식이 올바르지 않아요');
   const text = value.trim();
-  if (text.length > PRIVATE_REPLY_MAX) throw new BadRequestException(`첫 확인 메시지는 ${PRIVATE_REPLY_MAX}자 이하여야 해요`);
+  if (text.length > AUTO_DM_TEXT_MAX) throw new BadRequestException(`첫 확인 메시지는 ${AUTO_DM_TEXT_MAX}자 이하여야 해요`);
   return text || null;
 }
 
@@ -87,12 +85,12 @@ function parseKeywords(value: unknown): string[] {
     throw new BadRequestException('키워드 형식이 올바르지 않아요');
   }
   const keywords = [...new Set((value as string[]).map(k => k.trim()).filter(Boolean))];
-  if (keywords.length > KEYWORDS_MAX) throw new BadRequestException(`키워드는 ${KEYWORDS_MAX}개까지 넣을 수 있어요`);
-  if (keywords.some(k => k.length > KEYWORD_MAX)) throw new BadRequestException(`키워드는 ${KEYWORD_MAX}자 이하여야 해요`);
+  if (keywords.length > AUTO_DM_KEYWORDS_MAX) throw new BadRequestException(`키워드는 ${AUTO_DM_KEYWORDS_MAX}개까지 넣을 수 있어요`);
+  if (keywords.some(k => k.length > AUTO_DM_KEYWORD_MAX)) throw new BadRequestException(`키워드는 ${AUTO_DM_KEYWORD_MAX}자 이하여야 해요`);
   return keywords;
 }
 
-function parseSettings(body: Body, partial: boolean): Settings {
+function parseSettings(body: JsonBody, partial: boolean): Settings {
   const input = body ?? {};
   const settings: Settings = {};
   if (!partial || input.followUpText !== undefined) settings.followUpText = parseFollowUp(input.followUpText);
@@ -135,7 +133,7 @@ export class CampaignsService {
     return { posts: media.map(item => ({ ...item, autoDm: byMedia.get(item.id) ?? null })) };
   }
 
-  async create(igAccountId: string, body: Body): Promise<{ autoDm: AutoDmView }> {
+  async create(igAccountId: string, body: JsonBody): Promise<{ autoDm: AutoDmView }> {
     const mediaId = typeof body?.mediaId === 'string' ? body.mediaId.trim() : '';
     if (!mediaId || mediaId.length > 64) throw new BadRequestException('게시글을 골라주세요');
     const settings = parseSettings(body, false);
@@ -166,15 +164,16 @@ export class CampaignsService {
     }
   }
 
-  async update(igAccountId: string, id: string, body: Body): Promise<{ autoDm: AutoDmView }> {
+  async update(igAccountId: string, id: string, body: JsonBody): Promise<{ autoDm: AutoDmView }> {
     const settings = parseSettings(body, true);
     if (Object.keys(settings).length === 0) throw new BadRequestException('바꿀 내용이 없어요');
-    // where 에 igAccountId 를 함께 걸어 남의 행은 0건 갱신 → 404.
-    const updated = await this.prisma.campaign.updateMany({ where: { id, igAccountId }, data: settings });
-    if (updated.count !== 1) throw new NotFoundException('자동 DM을 찾을 수 없어요');
-    const row = await this.prisma.campaign.findFirst({ where: { id, igAccountId } });
-    if (!row) throw new NotFoundException('자동 DM을 찾을 수 없어요');
-    return { autoDm: view(row) };
+    try {
+      // where 에 igAccountId 를 함께 걸어 남의 행이면 "없음"(P2025) → 404. 한 문장이라 확인과 갱신 사이 틈이 없습니다.
+      return { autoDm: view(await this.prisma.campaign.update({ where: { id, igAccountId }, data: settings })) };
+    } catch (cause) {
+      if (isRecordNotFound(cause)) throw new NotFoundException('자동 DM을 찾을 수 없어요');
+      throw cause;
+    }
   }
 
   private async fetchMedia(igAccountId: string): Promise<InstagramMedia[]> {

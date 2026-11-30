@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { fakeAuthPrisma, operatorBearer, sessionCookie, testJwt, type TestAccount } from './session-fixture.ts';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { AUTH_PRISMA, AuthService, type AuthPrisma } from '../src/auth/auth.service.ts';
+import { AUTH_PRISMA, AuthService } from '../src/auth/auth.service.ts';
 import { CampaignsModule } from '../src/campaigns/campaigns.module.ts';
 import { CAMPAIGNS_PRISMA, MEDIA_SOURCE, type MediaSource } from '../src/campaigns/campaigns.service.ts';
 import { DEFAULT_PRIVATE_REPLY_TEXT } from '../src/processing/templates.ts';
@@ -12,9 +13,10 @@ import type { InstagramMedia } from '../src/instagram/client.ts';
 import { InstagramApiError } from '../src/instagram/errors.ts';
 
 const ORIGIN = 'https://example.test';
-const accounts = [
+const accounts: TestAccount[] = [
   { userId: 'user-1', igAccountId: 'account-1' },
   { userId: 'user-2', igAccountId: 'account-2' },
+  { userId: 'user-3', igAccountId: 'account-3', connected: false },
 ];
 const post = (id: string): InstagramMedia => ({
   id, permalink: `https://www.instagram.com/p/${id}/`, caption: `caption ${id}`, mediaType: 'IMAGE', thumbnailUrl: `https://cdn/${id}.jpg`, timestamp: null,
@@ -38,17 +40,10 @@ beforeEach(async () => {
   campaigns = [];
   mediaFailure = null;
   seq = 0;
-  const authPrisma = {
-    user: { findUnique: async ({ where }: { where: { id: string } }) =>
-      accounts.some(a => a.userId === where.id) ? { id: where.id, email: null, passwordHash: null, status: 'ACTIVE', createdAt: new Date(0), updatedAt: new Date(0) } : null },
-    igAccount: { findFirst: async ({ where }: { where: { id: string; userId: string } }) =>
-      accounts.find(a => a.igAccountId === where.id && a.userId === where.userId) ? { id: where.id } : null },
-  } as unknown as AuthPrisma;
   const campaignsPrisma = {
     igAccount: { findUnique: async () => ({ defaultPrivateReplyText: null }) },
     campaign: {
       findMany: async ({ where }: { where: Where }) => campaigns.filter(row => matches(row, where)),
-      findFirst: async ({ where }: { where: Where }) => campaigns.find(row => matches(row, where)) ?? null,
       create: async ({ data }: { data: Omit<Campaign, 'id' | 'label' | 'createdAt' | 'updatedAt'> }) => {
         if (campaigns.some(row => row.igAccountId === data.igAccountId && row.mediaId === data.mediaId)) {
           throw Object.assign(new Error('unique'), { code: 'P2002' });
@@ -57,20 +52,19 @@ beforeEach(async () => {
         campaigns.push(row);
         return row;
       },
-      updateMany: async ({ where, data }: { where: Where; data: Partial<Campaign> }) => {
-        const rows = campaigns.filter(row => matches(row, where));
-        rows.forEach(row => Object.assign(row, data));
-        return { count: rows.length };
+      update: async ({ where, data }: { where: Where; data: Partial<Campaign> }) => {
+        const row = campaigns.find(r => matches(r, where));
+        if (!row) throw Object.assign(new Error('not found'), { code: 'P2025' });
+        return Object.assign(row, data);
       },
     },
   };
   const media: MediaSource = { list: async id => { if (mediaFailure) throw mediaFailure; return mediaByAccount[id] ?? []; } };
-  const jwt = new JwtService({ secret: 'test-only-jwt-secret-at-least-32-bytes', signOptions: { expiresIn: '7d' } });
   const module = await Test.createTestingModule({ imports: [CampaignsModule] })
-    .overrideProvider(AUTH_PRISMA).useValue(authPrisma)
+    .overrideProvider(AUTH_PRISMA).useValue(fakeAuthPrisma(accounts))
     .overrideProvider(CAMPAIGNS_PRISMA).useValue(campaignsPrisma)
     .overrideProvider(MEDIA_SOURCE).useValue(media)
-    .overrideProvider(JwtService).useValue(jwt)
+    .overrideProvider(JwtService).useValue(testJwt())
     .compile();
   auth = module.get(AuthService);
   app = module.createNestApplication();
@@ -78,10 +72,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await app?.close(); });
 
-async function cookieFor(index: number) {
-  const account = accounts[index]!;
-  return `ig_session=${await auth.issueInstagramSession(account.userId, account.igAccountId)}`;
-}
+const cookieFor = (index: number) => sessionCookie(auth, accounts[index]!);
 const http = () => request(app.getHttpServer());
 const create = async (cookie: string, body: object) =>
   http().post('/api/automations').set('Cookie', cookie).set('Origin', ORIGIN).send(body);
@@ -89,8 +80,14 @@ const create = async (cookie: string, body: object) =>
 describe('auto DM API', () => {
   test('requires an Instagram session; operator Bearer tokens are not tied to an account', async () => {
     await http().get('/api/automations').expect(401);
-    const bearer = await new JwtService({ secret: 'test-only-jwt-secret-at-least-32-bytes' }).signAsync({ sub: 'user-1' });
+    const bearer = await operatorBearer('user-1');
     await http().get('/api/automations').set('Authorization', `Bearer ${bearer}`).expect(403);
+  });
+
+  test('a session whose account was disconnected no longer reaches account data', async () => {
+    const cookie = await cookieFor(2);
+    await http().get('/api/automations').set('Cookie', cookie).expect(401);
+    await http().get('/api/posts').set('Cookie', cookie).expect(401);
   });
 
   test('lists my posts with which ones already have an auto DM', async () => {

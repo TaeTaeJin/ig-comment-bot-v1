@@ -22,7 +22,7 @@ export const FEED_TYPES = ['PRIVATE_REPLY_SENT', 'USER_REPLIED', 'FOLLOW_UP_SENT
  */
 export const HIDDEN_SKIPS = ['SELF_COMMENT', 'ECHO', 'ACCOUNT_MISMATCH'] as const satisfies readonly SkipReason[];
 
-export type AccountView = { username: string | null; connectedSince: string };
+export type AccountView = { username: string | null };
 export type ActivityEventView = {
   id: string;
   type: EventType;
@@ -56,10 +56,10 @@ export class DashboardService {
   async account(igAccountId: string): Promise<{ account: AccountView }> {
     const row = await this.prisma.igAccount.findUnique({
       where: { id: igAccountId },
-      select: { username: true, subscribedAt: true, createdAt: true },
+      select: { username: true },
     });
     if (!row) throw new NotFoundException('연결된 Instagram 계정을 찾을 수 없어요');
-    return { account: { username: row.username, connectedSince: (row.subscribedAt ?? row.createdAt).toISOString() } };
+    return { account: { username: row.username } };
   }
 
   async events(igAccountId: string, rawCursor: unknown): Promise<{ events: ActivityEventView[]; nextCursor: string | null }> {
@@ -69,7 +69,9 @@ export class DashboardService {
         igAccountId,
         OR: [
           { type: { in: [...FEED_TYPES] } },
-          { type: 'COMMENT_SKIPPED', skipReason: { notIn: [...HIDDEN_SKIPS] } },
+          // SQL `NOT IN` never matches NULL. Every skip write sets a reason today, but a
+          // future one that doesn't must still show up (as a plain "건너뜀"), not vanish.
+          { type: 'COMMENT_SKIPPED', OR: [{ skipReason: null }, { skipReason: { notIn: [...HIDDEN_SKIPS] } }] },
         ],
         ...(cursor ? { AND: [{ OR: [{ createdAt: { lt: cursor.at } }, { createdAt: cursor.at, id: { lt: cursor.id } }] }] } : {}),
       },

@@ -36,6 +36,7 @@ export type OnboardingRequestView = {
 
 export const AUTO_DM_TEXT_MAX = 1000;
 export const AUTO_DM_KEYWORDS_MAX = 20;
+export const AUTO_DM_KEYWORD_MAX = 50;
 
 export type AutoDm = {
   id: string;
@@ -87,7 +88,7 @@ export const autoDmFormSchema = z.object({
     .max(AUTO_DM_TEXT_MAX, `첫 확인 메시지는 ${AUTO_DM_TEXT_MAX}자 이하여야 해요`),
   keywords: z.string()
     .refine(value => parseKeywordInput(value).length <= AUTO_DM_KEYWORDS_MAX, `키워드는 ${AUTO_DM_KEYWORDS_MAX}개까지 넣을 수 있어요`)
-    .refine(value => parseKeywordInput(value).every(k => k.length <= 50), '키워드는 50자 이하여야 해요'),
+    .refine(value => parseKeywordInput(value).every(k => k.length <= AUTO_DM_KEYWORD_MAX), `키워드는 ${AUTO_DM_KEYWORD_MAX}자 이하여야 해요`),
 });
 
 export type AutoDmForm = z.input<typeof autoDmFormSchema>;
@@ -103,7 +104,7 @@ export function toAutoDmSettings(form: AutoDmForm): AutoDmSettings {
 
 // ── 대시보드: 계정 헤더 · 최근 활동 (apps/api/src/dashboard/dashboard.service.ts) ──
 
-export type AccountView = { username: string | null; connectedSince: string };
+export type AccountView = { username: string | null };
 export type AccountResponse = { account: AccountView };
 
 export type ActivityEventType = 'PRIVATE_REPLY_SENT' | 'USER_REPLIED' | 'FOLLOW_UP_SENT' | 'FAILED' | 'COMMENT_SKIPPED';

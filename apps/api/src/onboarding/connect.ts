@@ -48,13 +48,14 @@ export async function verifiedCredentials(
   token: { accessToken: string; expiresAt: Date },
   options: ConnectionOptions,
 ) {
-  const config = options.appId && options.appSecret ? null : await oauthConfig();
+  const { appId, appSecret } = options.appId && options.appSecret
+    ? { appId: options.appId, appSecret: options.appSecret }
+    : await oauthConfig();
   await client.subscribeApp();
-  const fields = await client.getSubscribedFields(options.appId ?? config!.appId);
+  const fields = await client.getSubscribedFields(appId);
   if (!['comments', 'messages'].every(field => fields.includes(field))) throw new Error('subscription_missing');
 
   const key = options.masterKey ?? await getMasterKey();
-  const appSecret = options.appSecret ?? config!.appSecret;
   const parentAppSecret = options.parentAppSecret ?? await metaParentAppSecret();
   return {
     accessTokenEnc: encrypt(token.accessToken, key),

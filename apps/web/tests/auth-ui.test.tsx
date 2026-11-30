@@ -44,7 +44,7 @@ afterEach(async () => {
 
 function dashboardResponse(path: string): Response | null {
   if (path === '/api/automations') return Response.json({ autoDms: [], defaultPrivateReplyText: '기본' });
-  if (path === '/api/account') return Response.json({ account: { username: 'tester', connectedSince: '2026-01-01T00:00:00Z' } });
+  if (path === '/api/account') return Response.json({ account: { username: 'tester' } });
   if (path === '/api/events') return Response.json({ events: [], nextCursor: null });
   return null;
 }

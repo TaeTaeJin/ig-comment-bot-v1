@@ -2,8 +2,7 @@ import styled from '@emotion/styled';
 import { describeActivity, type ActivityEvent } from '@ig/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { eventsOptions } from '../api/dashboard';
-import { caption } from './AutoDmEditor';
-import { Card, ErrorText, SecondaryButton } from './ui';
+import { caption, Card, ErrorText, SecondaryButton } from './ui';
 
 const Section = styled(Card)`
   margin-top: 24px;

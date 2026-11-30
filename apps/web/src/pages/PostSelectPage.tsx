@@ -4,9 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { autoDmsOptions, createAutoDm, instagramPostsOptions, rememberAutoDm } from '../api/autoDms';
-import { AutoDmEditor, caption } from '../components/AutoDmEditor';
+import { AutoDmEditor } from '../components/AutoDmEditor';
 import { PageHeader } from '../components/PageHeader';
-import { Card, ErrorText, Hint, Narrow, Screen, SecondaryButton } from '../components/ui';
+import { caption, Card, Hint, Narrow, QueryStatus, Screen, SecondaryButton } from '../components/ui';
 
 const Grid = styled.ul`
   list-style: none;
@@ -74,11 +74,7 @@ export function PostSelectPage() {
 
   const list = posts.data?.posts ?? [];
   return <Screen><PageHeader title="게시글 고르기" /><Narrow style={{ marginTop: 20 }}>
-    {posts.isPending && <Card style={{ padding: 24 }}><p>Instagram 게시글을 불러오는 중…</p></Card>}
-    {posts.isError && <Card style={{ padding: 24 }}>
-      <ErrorText role="alert">{posts.error.message}</ErrorText>
-      <SecondaryButton type="button" style={{ marginTop: 16 }} onClick={() => void posts.refetch()}>다시 불러오기</SecondaryButton>
-    </Card>}
+    <QueryStatus query={posts} loadingText="Instagram 게시글을 불러오는 중…" />
     {posts.isSuccess && list.length === 0 && <Card style={{ padding: 24 }}><p>아직 게시글이 없어요. Instagram에 글을 올린 뒤 다시 와주세요.</p></Card>}
     {posts.isSuccess && list.length > 0 && <>
       <Hint style={{ margin: '0 4px 14px' }}>자동 DM을 걸 게시글을 골라주세요. 최근 게시글 50개까지 보여요.</Hint>

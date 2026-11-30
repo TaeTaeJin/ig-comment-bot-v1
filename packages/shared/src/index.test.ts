@@ -32,6 +32,7 @@ describe('activity labels', () => {
     expect(describeActivity({ type: 'COMMENT_SKIPPED', skipReason: 'NO_KEYWORD_MATCH' })).toBe('건너뜀 · 키워드 불일치');
     expect(describeActivity({ type: 'COMMENT_SKIPPED', skipReason: 'CAMPAIGN_DISABLED' })).toBe('건너뜀 · 꺼져 있음');
     expect(describeActivity({ type: 'COMMENT_SKIPPED', skipReason: 'SOMETHING_NEW' as never })).toBe('건너뜀');
+    expect(describeActivity({ type: 'COMMENT_SKIPPED', skipReason: null })).toBe('건너뜀');
     expect(describeActivity({ type: 'NEW_TYPE' as never, skipReason: null })).toBe('기록됨');
   });
 });

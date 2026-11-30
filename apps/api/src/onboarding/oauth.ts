@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.ts';
-import { loadSecrets } from '../config/secrets.ts';
+import { loadSecrets, type AppSecrets } from '../config/secrets.ts';
 
 export const OAUTH_COOKIE = 'ig_oauth_browser';
 export const OAUTH_TTL_MS = 10 * 60 * 1000;
@@ -18,16 +18,20 @@ export async function oauthConfig(): Promise<OAuthConfig> {
   const appId = process.env.INSTAGRAM_APP_ID;
   const origin = process.env.PUBLIC_ORIGIN;
   if (!appId || !origin || !/^https:\/\/[^/]+$/.test(origin)) throw new Error('INSTAGRAM_APP_ID, PUBLIC_ORIGIN(HTTPS)가 필요합니다');
-  const appSecret = process.env.INSTAGRAM_APP_SECRET
-    || (process.env.APP_SECRET_ID ? (await loadSecrets()).instagramAppSecret : undefined);
+  const appSecret = await envOrSecret('INSTAGRAM_APP_SECRET', s => s.instagramAppSecret);
   if (!appSecret) throw new Error('INSTAGRAM_APP_SECRET 가 필요합니다 (ops/deploy.env 또는 Secrets Manager)');
   return { appId, appSecret, origin, redirectUri: `${origin}/oauth/instagram/callback` };
 }
 
 /** 대부분의 구성에서는 없습니다(undefined). 있으면 계정별로 암호화 저장되어 webhook 서명 검증에 쓰입니다. */
-export async function metaParentAppSecret(): Promise<string | undefined> {
-  if (process.env.META_PARENT_APP_SECRET) return process.env.META_PARENT_APP_SECRET;
-  return process.env.APP_SECRET_ID ? (await loadSecrets()).metaParentAppSecret : undefined;
+export function metaParentAppSecret(): Promise<string | undefined> {
+  return envOrSecret('META_PARENT_APP_SECRET', s => s.metaParentAppSecret);
+}
+
+/** 로컬은 env, Lambda(APP_SECRET_ID 가 있음)는 Secrets Manager. 둘 다 없으면 undefined. */
+async function envOrSecret(name: string, pick: (secrets: AppSecrets) => string | undefined): Promise<string | undefined> {
+  if (process.env[name]) return process.env[name];
+  return process.env.APP_SECRET_ID ? pick(await loadSecrets()) : undefined;
 }
 
 function hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
