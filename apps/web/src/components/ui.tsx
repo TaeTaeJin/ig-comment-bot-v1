@@ -92,3 +92,37 @@ export const Eyebrow = styled.p`
   font-weight: 800;
   letter-spacing: 0.12em;
 `;
+
+export const TextArea = styled.textarea`
+  width: 100%;
+  min-height: 140px;
+  border: 1px solid ${({ theme }) => theme.colors.line};
+  border-radius: ${({ theme }) => theme.radius.field};
+  padding: 16px 18px;
+  color: ${({ theme }) => theme.colors.text};
+  background: #FBFCFE;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.55;
+  resize: vertical;
+  &:focus { border-color: ${({ theme }) => theme.colors.brand}; background: white; outline: none; box-shadow: 0 0 0 4px rgba(52,120,246,.10); }
+  &::placeholder { color: ${({ theme }) => theme.colors.subtle}; }
+`;
+
+export const Hint = styled.p`
+  margin: 8px 4px 0;
+  color: ${({ theme }) => theme.colors.muted};
+  font-size: 14px;
+  line-height: 1.55;
+`;
+
+/** 썸네일이 없거나(동영상 일부) 만료된 CDN URL 이어도 자리를 유지합니다. */
+export const Thumb = styled.div<{ boxSize?: number }>`
+  flex: none;
+  width: ${({ boxSize = 64 }) => boxSize}px;
+  height: ${({ boxSize = 64 }) => boxSize}px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: ${({ theme }) => theme.colors.brandSoft};
+  img { display: block; width: 100%; height: 100%; object-fit: cover; }
+`;
