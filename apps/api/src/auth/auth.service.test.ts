@@ -59,6 +59,8 @@ test('브라우저 쿠키에는 연결 계정에 묶인 세션만 허용한다',
   const operatorToken = await jwt.signAsync({ sub: 'user_1' });
   await assert.rejects(auth.authenticate(operatorToken, true), UnauthorizedException);
   assert.equal((await auth.authenticate(operatorToken)).id, 'user_1');
+  assert.equal((await auth.authenticateSession(session, true)).igAccountId, 'account_1');
+  assert.equal((await auth.authenticateSession(operatorToken)).igAccountId, null);
 });
 
 test('중복 이메일 가입은 Conflict로 거절한다', async () => {

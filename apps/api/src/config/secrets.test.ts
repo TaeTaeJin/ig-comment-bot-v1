@@ -154,3 +154,17 @@ test('에러 메시지에 시크릿 값이 들어있지 않다', async () => {
     assert.ok(!message.includes(secretLookingText), '원문 SecretString 이 에러 메시지에 노출됨');
   }
 });
+
+test('Instagram 앱 시크릿은 선택값으로 읽는다 (worker 는 없어도 뜬다)', async () => {
+  resetSecretsCache();
+  const withoutOAuth = await loadSecrets({ secretId: 'test/secret', client: fakeClient(VALID_JSON, { count: 0 }) });
+  assert.equal(withoutOAuth.instagramAppSecret, undefined);
+  assert.equal(withoutOAuth.metaParentAppSecret, undefined);
+
+  resetSecretsCache();
+  const json = JSON.stringify({ ...JSON.parse(VALID_JSON), INSTAGRAM_APP_SECRET: 'ig-secret', META_PARENT_APP_SECRET: 'parent-secret' });
+  const withOAuth = await loadSecrets({ secretId: 'test/secret', client: fakeClient(json, { count: 0 }) });
+  assert.equal(withOAuth.instagramAppSecret, 'ig-secret');
+  assert.equal(withOAuth.metaParentAppSecret, 'parent-secret');
+  resetSecretsCache();
+});

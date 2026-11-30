@@ -30,7 +30,7 @@ test('session cookie is read and writes require exact public origin', () => {
 
 test('guard keeps Bearer precedence and marks successful and rejected session responses no-store', async () => {
   const calls: unknown[][] = [];
-  const auth = { authenticate: async (...args: unknown[]) => { calls.push(args); return { id: 'user-1' }; } } as unknown as AuthService;
+  const auth = { authenticateSession: async (...args: unknown[]) => { calls.push(args); return { user: { id: 'user-1' }, igAccountId: null }; } } as unknown as AuthService;
   const guard = new AuthGuard(auth);
   let cache = '';
   const context = (headers: Record<string, string>) => ({ switchToHttp: () => ({

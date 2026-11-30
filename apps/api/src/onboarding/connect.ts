@@ -3,7 +3,7 @@ import type { PrismaClient } from '../generated/prisma/client.ts';
 import { getMasterKey } from '../config/runtime.ts';
 import { encrypt } from '../crypto/cipher.ts';
 import { InstagramApiClient } from '../instagram/client.ts';
-import { oauthConfig } from './oauth.ts';
+import { metaParentAppSecret, oauthConfig } from './oauth.ts';
 
 export type ConnectionOptions = { masterKey?: Buffer; appId?: string; appSecret?: string; parentAppSecret?: string; client?: Pick<InstagramApiClient, 'getMe' | 'subscribeApp' | 'getSubscribedFields'> };
 
@@ -48,13 +48,14 @@ export async function verifiedCredentials(
   token: { accessToken: string; expiresAt: Date },
   options: ConnectionOptions,
 ) {
+  const config = options.appId && options.appSecret ? null : await oauthConfig();
   await client.subscribeApp();
-  const fields = await client.getSubscribedFields(options.appId ?? oauthConfig().appId);
+  const fields = await client.getSubscribedFields(options.appId ?? config!.appId);
   if (!['comments', 'messages'].every(field => fields.includes(field))) throw new Error('subscription_missing');
 
   const key = options.masterKey ?? await getMasterKey();
-  const appSecret = options.appSecret ?? oauthConfig().appSecret;
-  const parentAppSecret = options.parentAppSecret ?? process.env.META_PARENT_APP_SECRET;
+  const appSecret = options.appSecret ?? config!.appSecret;
+  const parentAppSecret = options.parentAppSecret ?? await metaParentAppSecret();
   return {
     accessTokenEnc: encrypt(token.accessToken, key),
     appSecretEnc: encrypt(appSecret, key),

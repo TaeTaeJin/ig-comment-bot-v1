@@ -23,7 +23,7 @@ beforeEach(async () => {
   jest.mocked(consumeOAuthState).mockResolvedValue(intents[0]!);
   jest.mocked(startOAuth).mockResolvedValue({ url: 'https://www.instagram.com/oauth/authorize?state=test', browser: 'browser-binding' });
   jest.mocked(startLoginOAuth).mockResolvedValue({ url: 'https://www.instagram.com/oauth/authorize?state=test', browser: 'browser-binding' });
-  jest.mocked(oauthConfig).mockReturnValue({ appId: 'test-app', appSecret: 'test-secret', origin: 'https://example.test', redirectUri: 'https://example.test/oauth/instagram/callback' });
+  jest.mocked(oauthConfig).mockResolvedValue({ appId: 'test-app', appSecret: 'test-secret', origin: 'https://example.test', redirectUri: 'https://example.test/oauth/instagram/callback' });
   jest.mocked(exchangeCode).mockResolvedValue({ accessToken: 'test-token', expiresAt: new Date('2027-01-01') });
   issueSession.mockResolvedValue('test-session');
   jest.mocked(completeInstagramOAuth).mockImplementation(async (_db, _intent, _token, auth) => auth.issueInstagramSession('user-1', 'account-1'));
