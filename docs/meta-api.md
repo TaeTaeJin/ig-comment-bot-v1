@@ -221,6 +221,10 @@ App Review를 통과하면 1~5가 OAuth 버튼 하나로 접히고 **DB 레코�
 
 ## 5. 게시글 URL → media ID
 
+> **현재 화면은 URL 입력 대신 아래 목록(최근 50개)을 그리드로 보여주고 고르게 한다** (2026-11-30,
+> [`phase-2-web.md`](./phase-2-web.md) 진행 기록). 이 절의 매칭 방법은 URL 입력을 다시 넣을 때 그대로 쓴다.
+> 서버는 저장할 때 같은 목록으로 게시글 소유를 다시 확인한다.
+
 사용자는 `https://www.instagram.com/p/DXXXXXXXXXX/` 또는 `/reel/DXXXXXXXXXX/` 를 붙여넣는다.
 
 **URL의 shortcode는 media ID가 아니다.**

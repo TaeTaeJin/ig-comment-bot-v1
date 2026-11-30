@@ -7,7 +7,7 @@
 
 > **자동 DM은 만드는 물건이 아니라 데이터를 모으는 장치다. 만드는 물건은 "쉬운 사용"과 "쉬운 분석"이다.**
 
-사용자가 하는 일: 게시글 URL 붙여넣기 + 보낼 DM 쓰기. **끝.**
+사용자가 하는 일: 게시글 고르기 + 보낼 DM 쓰기. **끝.**
 그 다음 대시보드에서 `댓글 84 → DM 79 → 답장 41 → 양식 38` 을 본다.
 
 수익이 아니라 지인 대상 서비스 + 포트폴리오가 목적이다. → [`why.md`](./why.md)
@@ -17,8 +17,8 @@
 ```
                     CloudFront (단일 도메인, HTTPS)
                     ├── /                → S3   (React SPA)
-                    ├── /api/*           → Lambda Function URL ┐
-                    └── /webhook/:slug   → Lambda Function URL ┘  같은 NestJS 앱
+                    ├── /api/* · /oauth/* → Lambda Function URL ┐
+                    └── /webhook/:slug    → Lambda Function URL ┘  같은 NestJS 앱
                                                     │
 Instagram ──webhook──────────────────────────────────┤
                                                     ├──> SQS ──> Lambda (SQS 어댑터)
@@ -35,7 +35,7 @@ React + Vite + TS / NestJS + TS / PostgreSQL + Prisma / AWS Lambda + SQS + Cloud
 |---|---|---|---|
 | 0 | 문서화 + repo 준비 | ✅ 완료 | 이 문서만 보고 Phase 1을 시작할 수 있다 |
 | [1](./phase-1-pipeline.md) | 파이프라인 (웹 없음) | ✅ **완료** — 배포·Meta 연결·실계정 E2E 통과. 잔여: 게시물별 문구 검증 | 실제 댓글 → 1차 DM → 답장 → 후속 DM. 중복·셀프·echo 전부 걸러짐 |
-| [2](./phase-2-web.md) | 웹 | 🟡 **다음 단계** | **지인 1명이 나 없이 자기 게시글에 자동 DM을 건다** |
+| [2](./phase-2-web.md) | 웹 | 🟡 **진행 중** — 코드 완성, 배포·지인 테스트 대기 | **지인 1명이 나 없이 자기 게시글에 자동 DM을 건다** |
 | [3](./phase-3-analytics.md) | 성과 분석 ★ | ⬜ 대기 | 지인이 "이 게시글 효과 있었어?"에 대시보드만 보고 답한다 |
 | [4](./phase-4-later.md) | 그 다음 | ⬜ 대기 | — |
 

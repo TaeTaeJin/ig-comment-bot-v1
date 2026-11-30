@@ -85,7 +85,7 @@ Instagram Professional 계정을 Instagram Tester로 초대하고 사용자가 I
 
 브라우저는 토큰을 보관하지 않고 7일 `HttpOnly; Secure; SameSite=Lax` 쿠키를 사용한다.
 `/api/auth/me`로 새로고침·화면 진입·창 복귀 때 세션을 확인한다. 401은 비로그인으로,
-네트워크·서버 오류는 재시도 화면으로 처리한다. `/dashboard`, `/posts/select`는 인증 후에만
+네트워크·서버 오류는 재시도 화면으로 처리한다. `/dashboard`, `/automations/*`는 인증 후에만
 표시하고 연결 결과의 URL만으로 성공을 판단하지 않는다. 운영자 Bearer 인증은 유지한다.
 
 로그아웃은 동일 출처의 `POST /api/auth/logout`이 성공한 뒤 진행 중인 쿼리를 취소하고
@@ -100,7 +100,7 @@ AWS 배포는 별도 운영 작업이다.
 
 HTTPS 터널과 Meta redirect URI를 준비한 뒤 다음을 확인한다.
 
-- 기존 계정 로그인 → 새로고침 → `/dashboard`, `/posts/select` 직접 접근
+- 기존 계정 로그인 → 새로고침 → `/dashboard`, `/automations/new` 직접 접근
 - 로그아웃 → 보호 경로에서 로그인 화면 → 재로그인
 - 쿠키가 없는 별도 브라우저에서 기존 계정 로그인
 - 세션 쿠키 삭제/만료 후 창 복귀와 보호 경로 접근
