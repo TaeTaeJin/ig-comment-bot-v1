@@ -31,7 +31,7 @@ export function ConnectionResultPage() {
       <Card style={{ padding: 28, marginTop: 24 }}>
         <h1>{connected ? 'Instagram이 연결됐어요' : missingSession ? '로그인이 필요해요' : error.title}</h1>
         <p>{connected ? '이제 게시글을 골라 첫 자동 DM을 만들 수 있어요.' : missingSession ? '연결된 Instagram 계정으로 다시 로그인해주세요.' : error.action}</p>
-        <PrimaryButton type="button" onClick={() => navigate(connected ? '/posts/select' : missingSession ? '/login' : '/onboarding')}>
+        <PrimaryButton type="button" onClick={() => navigate(connected ? '/automations/new' : missingSession ? '/login' : '/onboarding')}>
           {connected ? '첫 자동 DM 만들기' : missingSession ? 'Instagram으로 로그인' : '연결 다시 시도하기'}
         </PrimaryButton>
         {!connected && <p><Link to="/login">로그인 다시 시작하기</Link> · <Link to="/join">가입 요청하기</Link></p>}

@@ -1,9 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  ig-comment-bot Phase 1 — webhook (Function URL) + SQS worker.
-  No VPC (NAT Gateway costs money for no benefit here), no CloudFront/S3
-  (web app is Phase 2). Region is ap-southeast-1 to sit next to Neon.
+  ig-comment-bot — webhook/API (Function URL) + SQS worker + web (S3 + CloudFront).
+  No VPC (NAT Gateway costs money for no benefit here), no EC2/ALB/Lambda@Edge
+  (docs/adr/0001). Region is ap-southeast-1 to sit next to Neon.
 
 Parameters:
   Environment:
@@ -15,6 +15,20 @@ Parameters:
     Type: String
     Default: ''
     Description: Public privacy/deletion request email (required to serve notices).
+
+  InstagramAppId:
+    Type: String
+    Default: ''
+    Description: Instagram app ID for Business Login (public value). The app secret lives in Secrets Manager.
+
+  PublicOrigin:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^https://[^/]+$'
+    Description: >
+      https://<host> with no path or trailing slash — the CloudFront URL. It cannot be
+      !GetAtt'ed from WebDistribution (the distribution already depends on the Function URL,
+      so that would be a cycle); scripts/deploy.sh fills it on a second pass.
 
 Globals:
   Function:
@@ -30,6 +44,8 @@ Globals:
         EVENT_QUEUE_URL: !Ref EventQueue
         NODE_OPTIONS: --enable-source-maps
         PRIVACY_CONTACT_EMAIL: !Ref PrivacyContactEmail
+        INSTAGRAM_APP_ID: !Ref InstagramAppId
+        PUBLIC_ORIGIN: !Ref PublicOrigin
 
 Resources:
   # ── SQS ─────────────────────────────────────────────────────────
@@ -110,6 +126,158 @@ Resources:
             FunctionResponseTypes:
               - ReportBatchItemFailures
 
+  # ── Web: private S3 + CloudFront (docs/adr/0001) ──────────────────
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  WebOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "ig-comment-bot-${Environment}-web"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudFrontReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${WebBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+
+  # Screen paths (/dashboard, /auto-dms/x) → /index.html. Anything with a file
+  # extension is a real asset and passes through. Only attached to the S3
+  # behavior, so API 401/403/404 are never rewritten into HTML 200s — that's why
+  # there is no distribution-wide CustomErrorResponse here (docs/adr/0001).
+  SpaRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "ig-comment-bot-${Environment}-spa-rewrite"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Rewrite extensionless screen paths to /index.html
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var last = request.uri.split('/').pop();
+          if (last.indexOf('.') === -1) request.uri = '/index.html';
+          return request;
+        }
+
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "ig-comment-bot ${Environment}"
+        HttpVersion: http2and3
+        PriceClass: PriceClass_200  # includes Korea/Japan/Singapore edges
+        DefaultRootObject: index.html
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+          - Id: api
+            # FunctionUrl is "https://<id>.lambda-url.<region>.on.aws/" — origins want the bare host.
+            DomainName: !Select [2, !Split ['/', !GetAtt ApiFunctionUrl.FunctionUrl]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # Managed-CachingOptimized
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy (HSTS, nosniff, frame, referrer)
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SpaRewriteFunction.FunctionMetadata.FunctionARN
+        # Everything the Lambda serves. Nothing cached; cookies, query strings and
+        # the Origin header (AuthGuard's same-origin check) are forwarded. Host is
+        # NOT forwarded — a Function URL rejects any Host but its own.
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+          - PathPattern: /oauth/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+          - PathPattern: /webhook/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+          - PathPattern: /privacy
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+          - PathPattern: /data-deletion
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+          - PathPattern: /health
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+
 Outputs:
   ApiFunctionUrl:
     Description: Function URL — register this as the Meta webhook endpoint
@@ -126,3 +294,12 @@ Outputs:
   WorkerFunctionName:
     Description: Worker Lambda function name (for log tailing)
     Value: !Ref WorkerFunction
+  WebUrl:
+    Description: Public service URL — set PUBLIC_ORIGIN to this and register <WebUrl>/oauth/instagram/callback in Meta
+    Value: !Sub "https://${WebDistribution.DomainName}"
+  WebBucketName:
+    Description: S3 bucket holding the built web app
+    Value: !Ref WebBucket
+  WebDistributionId:
+    Description: CloudFront distribution ID (for invalidations)
+    Value: !Ref WebDistribution

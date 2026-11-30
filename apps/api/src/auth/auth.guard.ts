@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import type { PublicUser } from './auth.service.ts';
 import { AuthService } from './auth.service.ts';
 
-export type AuthenticatedRequest = Request & { user: PublicUser };
+export type AuthenticatedRequest = Request & { user: PublicUser; igAccountId: string | null };
 export const SESSION_COOKIE = 'ig_session';
 
 export function readCookie(header: string | undefined, name: string): string | null {
@@ -38,7 +38,9 @@ export class AuthGuard implements CanActivate {
     const token = bearer ?? readCookie(request.headers.cookie, SESSION_COOKIE);
     if (!token) throw new UnauthorizedException('로그인이 필요합니다');
     if (!bearer && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) assertSameOrigin(request);
-    request.user = await this.auth.authenticate(token, !bearer);
+    const session = await this.auth.authenticateSession(token, !bearer);
+    request.user = session.user;
+    request.igAccountId = session.igAccountId;
     return true;
   }
 }

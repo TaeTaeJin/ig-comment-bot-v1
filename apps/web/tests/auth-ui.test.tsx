@@ -31,7 +31,8 @@ function mount(path: string) {
 beforeEach(() => {
   localStorage.clear();
   client = createSessionClient(localStorage, () => expire());
-  fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(user));
+  // The dashboard also loads its auto DM list, account header and activity; empty lists keep the empty states.
+  fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => dashboardResponse(String(input)) ?? Response.json(user));
 });
 afterEach(async () => {
   cleanup();
@@ -41,9 +42,20 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+function dashboardResponse(path: string): Response | null {
+  if (path === '/api/automations') return Response.json({ autoDms: [], defaultPrivateReplyText: '기본' });
+  if (path === '/api/account') return Response.json({ account: { username: 'tester' } });
+  if (path === '/api/events') return Response.json({ events: [], nextCursor: null });
+  return null;
+}
+
+// Waits for every dashboard request to settle, so a later mockImplementationOnce
+// targets the request the test means (logout, session refresh) and not a late list load.
 async function dashboard(path = '/dashboard') {
   mount(path);
   await screen.findByRole('heading', { name: '첫 자동 DM을 만들어보세요' });
+  await screen.findByText('@tester 연결됨');
+  await screen.findByText(/아직 활동이 없어요/);
 }
 
 describe('session routes', () => {
@@ -56,7 +68,7 @@ describe('session routes', () => {
     await act(async () => resolve(Response.json(user)));
     await screen.findByRole('button', { name: '자동 DM 추가' });
   });
-  test.each(['/dashboard', '/posts/select'])('anonymous users cannot enter %s', async path => {
+  test.each(['/dashboard', '/automations/new', '/automations/c1', '/posts/select'])('anonymous users cannot enter %s', async path => {
     fetchMock.mockImplementation(async () => Response.json({}, { status: 401 }));
     mount(path);
     await screen.findByRole('heading', { name: '다시 만나 반가워요' });

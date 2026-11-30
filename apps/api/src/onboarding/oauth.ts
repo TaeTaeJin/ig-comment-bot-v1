@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.ts';
+import { loadSecrets, type AppSecrets } from '../config/secrets.ts';
 
 export const OAUTH_COOKIE = 'ig_oauth_browser';
 export const OAUTH_TTL_MS = 10 * 60 * 1000;
@@ -7,12 +8,30 @@ export const OAUTH_SCOPES = ['instagram_business_basic', 'instagram_business_man
 export type OAuthDb = Pick<PrismaClient, 'onboardingRequest' | 'oAuthState'>;
 export type OAuthError = 'invalid_request' | 'not_invited' | 'state_invalid' | 'access_denied' | 'permission_denied' | 'token_exchange_failed';
 
-export function oauthConfig() {
+export type OAuthConfig = { appId: string; appSecret: string; origin: string; redirectUri: string };
+
+/**
+ * MASTER_KEY·DATABASE_URL 과 같은 규칙: 로컬은 env(ops/deploy.env), Lambda 는 Secrets Manager.
+ * 앱 ID 와 공개 출처는 비밀이 아니라서 Lambda 환경변수로 주입됩니다 (infra/template.yaml).
+ */
+export async function oauthConfig(): Promise<OAuthConfig> {
   const appId = process.env.INSTAGRAM_APP_ID;
-  const appSecret = process.env.INSTAGRAM_APP_SECRET;
   const origin = process.env.PUBLIC_ORIGIN;
-  if (!appId || !appSecret || !origin || !/^https:\/\/[^/]+$/.test(origin)) throw new Error('INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET, PUBLIC_ORIGIN(HTTPS)가 필요합니다');
+  if (!appId || !origin || !/^https:\/\/[^/]+$/.test(origin)) throw new Error('INSTAGRAM_APP_ID, PUBLIC_ORIGIN(HTTPS)가 필요합니다');
+  const appSecret = await envOrSecret('INSTAGRAM_APP_SECRET', s => s.instagramAppSecret);
+  if (!appSecret) throw new Error('INSTAGRAM_APP_SECRET 가 필요합니다 (ops/deploy.env 또는 Secrets Manager)');
   return { appId, appSecret, origin, redirectUri: `${origin}/oauth/instagram/callback` };
+}
+
+/** 대부분의 구성에서는 없습니다(undefined). 있으면 계정별로 암호화 저장되어 webhook 서명 검증에 쓰입니다. */
+export function metaParentAppSecret(): Promise<string | undefined> {
+  return envOrSecret('META_PARENT_APP_SECRET', s => s.metaParentAppSecret);
+}
+
+/** 로컬은 env, Lambda(APP_SECRET_ID 가 있음)는 Secrets Manager. 둘 다 없으면 undefined. */
+async function envOrSecret(name: string, pick: (secrets: AppSecrets) => string | undefined): Promise<string | undefined> {
+  if (process.env[name]) return process.env[name];
+  return process.env.APP_SECRET_ID ? pick(await loadSecrets()) : undefined;
 }
 
 function hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
@@ -23,17 +42,17 @@ export function safeEqual(a: string, b: string): boolean {
 
 export type OAuthIntent = { purpose: 'CONNECT'; requestId: string } | { purpose: 'LOGIN'; requestId: null };
 
-export async function startOAuth(db: OAuthDb, requestId: string, config = oauthConfig()) {
+export async function startOAuth(db: OAuthDb, requestId: string, config?: OAuthConfig) {
   const request = await db.onboardingRequest.findUnique({ where: { id: requestId } });
   if (request?.status !== 'INVITED') return { error: 'not_invited' as OAuthError };
-  return createOAuthState(db, { purpose: 'CONNECT', requestId }, config);
+  return createOAuthState(db, { purpose: 'CONNECT', requestId }, config ?? await oauthConfig());
 }
 
-export function startLoginOAuth(db: OAuthDb, config = oauthConfig()) {
-  return createOAuthState(db, { purpose: 'LOGIN', requestId: null }, config);
+export async function startLoginOAuth(db: OAuthDb, config?: OAuthConfig) {
+  return createOAuthState(db, { purpose: 'LOGIN', requestId: null }, config ?? await oauthConfig());
 }
 
-async function createOAuthState(db: OAuthDb, intent: OAuthIntent, config: ReturnType<typeof oauthConfig>) {
+async function createOAuthState(db: OAuthDb, intent: OAuthIntent, config: OAuthConfig) {
   const state = randomBytes(32).toString('base64url');
   const browser = randomBytes(32).toString('base64url');
   await db.oAuthState.create({ data: { id: state, ...intent, browserHash: hash(browser), expiresAt: new Date(Date.now() + OAUTH_TTL_MS) } });
@@ -54,7 +73,8 @@ export async function consumeOAuthState(db: OAuthDb, state: string | undefined, 
     : { purpose: 'LOGIN', requestId: null };
 }
 
-export async function exchangeCode(code: string, config = oauthConfig(), fetchImpl: typeof fetch = fetch) {
+export async function exchangeCode(code: string, configOverride?: OAuthConfig, fetchImpl: typeof fetch = fetch) {
+  const config = configOverride ?? await oauthConfig();
   const form = new URLSearchParams({ client_id: config.appId, client_secret: config.appSecret, grant_type: 'authorization_code', redirect_uri: config.redirectUri, code });
   const shortResponse = await fetchImpl('https://api.instagram.com/oauth/access_token', { method: 'POST', body: form });
   if (!shortResponse.ok) throw new Error('token_exchange_failed');

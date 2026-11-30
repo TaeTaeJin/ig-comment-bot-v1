@@ -9,8 +9,9 @@
 | `/onboarding` | 초대 대기 → 초대 수락 → Instagram 연결 |
 | `/oauth/instagram/callback` | OAuth 처리 결과 화면 |
 | `/dashboard` | 계정 상태, 자동 DM 목록, 최근 활동 |
-| `/automations/new` | 게시글 선택 + 보낼 DM |
+| `/automations/new` | 최근 게시글 그리드에서 고르기 + 보낼 DM |
 | `/automations/:id` | 자동 DM 수정 |
+| `/posts/select` | `/automations/new`로 리다이렉트 (이전 링크 호환) |
 
 화면 문구에는 `캠페인`, `트리거`, `시퀀스`를 쓰지 않는다. 사용자가 배우는 관계는
 “게시글 하나 = 자동 DM 하나”뿐이다.
@@ -29,7 +30,8 @@
 ## 데이터와 인증
 
 - `apiFetch`는 JSON, 오류 정규화, `credentials: include`만 담당한다.
-- Query key는 `['me']`, `['account']`, `['automations']`, `['events', cursor]`처럼 리소스 기준이다.
+- Query key는 `['me']`, `['account']`, `['automations']`, `['instagram-posts']`, `['events']`(무한 쿼리, 페이지 파라미터 = 서버 커서)처럼 리소스 기준이다.
+- 응답 타입과 활동 문구(`describeActivity()`)는 `packages/shared`에 둔다. API는 같은 모양을 HTTP 테스트로 고정한다.
 - OAuth `state`와 세션은 서버가 관리한다. access token을 localStorage나 JS 상태에 저장하지 않는다.
 - 연결 대기 화면만 제한적으로 polling하고, 나머지는 mutation 성공 시 invalidate한다.
 

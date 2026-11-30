@@ -382,8 +382,9 @@ ig-comment-bot/                     (private repo)
         ├── lambda/http.ts          Function URL 어댑터
         ├── lambda/sqs.ts           SQS 어댑터 → createApplicationContext()
         ├── auth/                   이메일/JWT 운영 경로 + Instagram OAuth/세션
-        ├── accounts/               연결 마법사 · subscribed_apps · 토큰 검증
-        ├── campaigns/              CRUD · 게시글 URL 해석
+        ├── onboarding/             가입 요청 · Instagram OAuth 연결/로그인 · subscribed_apps 재조회
+        ├── campaigns/              자동 DM 생성·수정 · 내 게시글 목록(/me/media)
+        ├── dashboard/              계정 헤더 · 최근 활동(Event 피드)
         ├── webhook/
         │   ├── webhook.controller.ts
         │   ├── signature.ts        HMAC (App Secret 2종 시도)
@@ -469,14 +470,19 @@ aws cloudformation package --template-file infra/template.yaml \
 aws cloudformation deploy --template-file packaged.yaml \
   --stack-name ig-comment-bot-dev \
   --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
-  --parameter-overrides Environment=dev
+  --parameter-overrides Environment=dev InstagramAppId=... PublicOrigin=https://xxxx.cloudfront.net
 
-# Phase 2 이후 — 웹 배포
-aws s3 sync apps/web/dist "s3://$WEB_BUCKET" --delete
-aws cloudfront create-invalidation --distribution-id "$CF_ID" --paths '/*'
+# 웹 배포 — 해시 자산은 immutable, index.html 은 no-cache. --delete 는 쓰지 않는다
+# (배포 전에 열어 둔 탭이 옛 해시 파일을 계속 요청한다).
+aws s3 sync apps/web/dist "s3://$WEB_BUCKET" --exclude index.html --cache-control 'public,max-age=31536000,immutable'
+aws s3 cp apps/web/dist/index.html "s3://$WEB_BUCKET/index.html" --cache-control no-cache
+aws cloudfront create-invalidation --distribution-id "$CF_ID" --paths /index.html /
 ```
 
-`scripts/deploy.sh` 가 위 흐름을 그대로 실행한다. `Environment` 은 `ops/deploy.env` 의
+`scripts/deploy.sh` 가 위 흐름을 그대로 실행한다. `PublicOrigin` 은 CloudFront 도메인인데,
+템플릿 안에서 Lambda 환경변수가 Distribution 을 참조하면 순환 의존이 되므로 파라미터로 받는다.
+스크립트가 첫 배포 뒤 출력 `WebUrl` 과 다르면 그 값으로 한 번 더 배포한다(2-pass).
+Instagram 앱 시크릿은 Lambda 환경변수가 아니라 Secrets Manager(`scripts/create-secret.sh`)에 둔다. `Environment` 은 `ops/deploy.env` 의
 `ENVIRONMENT` 값을 따른다 (기본 `dev`) — `STACK_NAME` 을 prod로 바꿨는데 `Environment`
 을 안 바꾸면 prod 스택이 dev의 Secrets Manager 항목을 참조하게 된다.
 

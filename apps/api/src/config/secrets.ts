@@ -18,6 +18,14 @@ export type AppSecrets = {
   databaseUrl: string;
   /** 고객 토큰을 암호화하는 마스터 키. 32바이트. */
   masterKey: Buffer;
+  /**
+   * Instagram 로그인 앱 시크릿 (OAuth 코드 교환·장기 토큰 교환). Lambda 환경변수에 두면
+   * GetFunctionConfiguration 권한만으로 보이므로 여기 둡니다. webhook·worker 는 쓰지 않아서
+   * 선택값으로 읽고, 필요한 쪽(onboarding/oauth.ts)이 없을 때 실패시킵니다.
+   */
+  instagramAppSecret?: string;
+  /** 서명이 상위 Meta 앱 시크릿으로 오는 구성일 때만 (meta-api.md #7). */
+  metaParentAppSecret?: string;
 };
 
 export type LoadSecretsOptions = {
@@ -28,6 +36,8 @@ export type LoadSecretsOptions = {
 type RawSecret = {
   DATABASE_URL?: string;
   MASTER_KEY?: string;
+  INSTAGRAM_APP_SECRET?: string;
+  META_PARENT_APP_SECRET?: string;
 };
 
 // Lambda 는 컨테이너를 재사용합니다. 호출마다 Secrets Manager 를 때리면 지연·비용이 늘어나므로
@@ -78,5 +88,10 @@ async function fetchSecrets(opts: LoadSecretsOptions): Promise<AppSecrets> {
     throw new Error(`MASTER_KEY 는 base64 로 인코딩된 ${MASTER_KEY_LENGTH}바이트여야 합니다 (디코드 길이: ${masterKey.length})`);
   }
 
-  return { databaseUrl: raw.DATABASE_URL, masterKey };
+  return {
+    databaseUrl: raw.DATABASE_URL,
+    masterKey,
+    ...(raw.INSTAGRAM_APP_SECRET ? { instagramAppSecret: raw.INSTAGRAM_APP_SECRET } : {}),
+    ...(raw.META_PARENT_APP_SECRET ? { metaParentAppSecret: raw.META_PARENT_APP_SECRET } : {}),
+  };
 }

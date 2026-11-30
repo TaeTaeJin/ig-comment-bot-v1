@@ -28,17 +28,9 @@ import {
   refreshFollowerCache,
 } from './context.ts';
 import { resolveTemplates } from './templates.ts';
+import { isUniqueViolation } from '../prisma/errors.ts';
 import { isKnownFollower } from './follower-cache.ts';
 
-/** Prisma 의 unique 제약 위반(P2002) 여부를 구조적으로 판별한다. 생성된 코드를 값으로 import 하지 않는다. */
-function isUniqueViolation(cause: unknown): boolean {
-  return (
-    typeof cause === 'object' &&
-    cause !== null &&
-    'code' in cause &&
-    (cause as { code?: unknown }).code === 'P2002'
-  );
-}
 
 export async function handleComment(event: QueuedCommentEvent, ctx: HandlerContext): Promise<void> {
   const { account } = ctx;

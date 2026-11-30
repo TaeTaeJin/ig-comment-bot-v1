@@ -18,7 +18,7 @@ fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 
-for var in AWS_PROFILE AWS_REGION DATABASE_URL MASTER_KEY; do
+for var in AWS_PROFILE AWS_REGION DATABASE_URL MASTER_KEY INSTAGRAM_APP_SECRET; do
   if [[ -z "${!var:-}" ]]; then
     echo "error: $var is not set in $ENV_FILE" >&2
     exit 1
@@ -46,8 +46,10 @@ fi
 PAYLOAD=$(mktemp)
 chmod 600 "$PAYLOAD"
 trap 'rm -f "$PAYLOAD"' EXIT
+# META_PARENT_APP_SECRET is optional (meta-api.md #7); an empty value is left out.
 DATABASE_URL="$DATABASE_URL" MASTER_KEY="$MASTER_KEY" \
-  node -e 'process.stdout.write(JSON.stringify({DATABASE_URL:process.env.DATABASE_URL,MASTER_KEY:process.env.MASTER_KEY}))' \
+INSTAGRAM_APP_SECRET="$INSTAGRAM_APP_SECRET" META_PARENT_APP_SECRET="${META_PARENT_APP_SECRET:-}" \
+  node -e 'const e=process.env;const s={DATABASE_URL:e.DATABASE_URL,MASTER_KEY:e.MASTER_KEY,INSTAGRAM_APP_SECRET:e.INSTAGRAM_APP_SECRET};if(e.META_PARENT_APP_SECRET)s.META_PARENT_APP_SECRET=e.META_PARENT_APP_SECRET;process.stdout.write(JSON.stringify(s))' \
   > "$PAYLOAD"
 
 AWS=(aws --profile "$AWS_PROFILE" --region "$AWS_REGION")
@@ -62,7 +64,7 @@ else
   echo "==> Creating secret $SECRET_ID"
   "${AWS[@]}" secretsmanager create-secret \
     --name "$SECRET_ID" \
-    --description "ig-comment-bot ${ENVIRONMENT}: DATABASE_URL + token master key" \
+    --description "ig-comment-bot ${ENVIRONMENT}: DATABASE_URL, token master key, Instagram app secret" \
     --secret-string "file://$PAYLOAD" \
     --query 'ARN' --output text
 fi

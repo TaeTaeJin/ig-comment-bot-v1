@@ -52,13 +52,15 @@ test('가입은 이메일을 정규화하고 PENDING 사용자와 Argon2id 해�
 test('브라우저 쿠키에는 연결 계정에 묶인 세션만 허용한다', async () => {
   const { auth } = serviceFor([user({ status: 'ACTIVE' })]);
   const session = await auth.issueInstagramSession('user_1', 'account_1');
-  assert.equal((await auth.authenticate(session, true)).id, 'user_1');
+  assert.equal((await auth.authenticateSession(session, true)).user.id, 'user_1');
   const invalidAccount = await auth.issueInstagramSession('user_1', 'other');
-  await assert.rejects(auth.authenticate(invalidAccount, true), UnauthorizedException);
+  await assert.rejects(auth.authenticateSession(invalidAccount, true), UnauthorizedException);
   const jwt = new JwtService({ secret: 'test-secret-at-least-32-bytes-long' });
   const operatorToken = await jwt.signAsync({ sub: 'user_1' });
-  await assert.rejects(auth.authenticate(operatorToken, true), UnauthorizedException);
-  assert.equal((await auth.authenticate(operatorToken)).id, 'user_1');
+  await assert.rejects(auth.authenticateSession(operatorToken, true), UnauthorizedException);
+  assert.equal((await auth.authenticateSession(operatorToken)).user.id, 'user_1');
+  assert.equal((await auth.authenticateSession(session, true)).igAccountId, 'account_1');
+  assert.equal((await auth.authenticateSession(operatorToken)).igAccountId, null);
 });
 
 test('중복 이메일 가입은 Conflict로 거절한다', async () => {
@@ -86,8 +88,8 @@ test('ACTIVE 사용자는 로그인하고 토큰으로 본인을 다시 조회�
 
   const loggedIn = await auth.login({ email: 'person@example.com', password: 'password123' });
   assert.ok(loggedIn.accessToken.length > 20);
-  assert.equal((await auth.authenticate(loggedIn.accessToken)).id, pending.id);
-  await assert.rejects(auth.authenticate(`${loggedIn.accessToken}broken`), UnauthorizedException);
+  assert.equal((await auth.authenticateSession(loggedIn.accessToken)).user.id, pending.id);
+  await assert.rejects(auth.authenticateSession(`${loggedIn.accessToken}broken`), UnauthorizedException);
 });
 
 test('틀린 비밀번호는 사용자 존재 여부와 무관하게 Unauthorized로 거절한다', async () => {
@@ -104,5 +106,5 @@ test('Instagram session is valid for seven days and expired sessions are rejecte
   assert.equal(claims.exp - claims.iat, 7 * 24 * 60 * 60);
   assert.equal(claims.kind, 'instagram_session');
   const expired = await jwt.signAsync({ sub: 'user_1', igAccountId: 'account_1', kind: 'instagram_session' }, { expiresIn: -1 });
-  await assert.rejects(auth.authenticate(expired, true), UnauthorizedException);
+  await assert.rejects(auth.authenticateSession(expired, true), UnauthorizedException);
 });

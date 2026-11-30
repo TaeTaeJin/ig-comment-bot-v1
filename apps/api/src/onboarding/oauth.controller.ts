@@ -1,7 +1,7 @@
 import { Controller, Get, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { getPrisma } from '../prisma/client.ts';
-import { consumeOAuthState, exchangeCode, oauthConfig, OAUTH_COOKIE, startOAuth, startLoginOAuth } from './oauth.ts';
+import { consumeOAuthState, exchangeCode, OAUTH_COOKIE, startOAuth, startLoginOAuth } from './oauth.ts';
 import { completeInstagramOAuth } from './complete.ts';
 import { AuthService } from '../auth/auth.service.ts';
 import { Inject } from '@nestjs/common';
@@ -42,7 +42,7 @@ export class OAuthController {
     if (query.error || query.error_reason) return res.redirect(`${resultPath}?error=access_denied`);
     if (!query.code) return res.redirect(`${resultPath}?error=invalid_request`);
     try {
-      const token = await exchangeCode(query.code, oauthConfig());
+      const token = await exchangeCode(query.code);
       const session = await completeInstagramOAuth(await getPrisma(), intent, token, this.auth);
       res.cookie(SESSION_COOKIE, session, { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
       return res.redirect(intent.purpose === 'LOGIN' ? '/dashboard' : '/connection-result?status=connected');

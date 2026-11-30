@@ -7,6 +7,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import type { PrismaClient, User } from '../generated/prisma/client.ts';
 import { hashPassword, verifyPassword } from './password.ts';
+import { isUniqueViolation } from '../prisma/errors.ts';
 
 export const AUTH_PRISMA = Symbol('AUTH_PRISMA');
 
@@ -14,11 +15,6 @@ export type AuthPrisma = Pick<PrismaClient, 'user' | 'igAccount'>;
 export type PublicUser = Pick<User, 'id' | 'email' | 'status' | 'createdAt'>;
 
 type Credentials = { email?: unknown; password?: unknown };
-
-function isUniqueViolation(cause: unknown): boolean {
-  return typeof cause === 'object' && cause !== null && 'code' in cause
-    && (cause as { code?: unknown }).code === 'P2002';
-}
 
 function parseCredentials(input: Credentials): { email: string; password: string } {
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
@@ -74,7 +70,11 @@ export class AuthService {
     };
   }
 
-  async authenticate(token: string, requireInstagramSession = false): Promise<PublicUser> {
+  /**
+   * Instagram 세션이면 그 세션이 묶인 `igAccountId` 도 돌려줍니다. 운영자 Bearer 토큰은 null.
+   * 계정 스코프 API 는 이 값만 쓰고, 클라이언트가 보낸 계정 ID 는 절대 믿지 않습니다.
+   */
+  async authenticateSession(token: string, requireInstagramSession = false): Promise<{ user: PublicUser; igAccountId: string | null }> {
     let payload: { sub?: unknown; igAccountId?: unknown; kind?: unknown };
     try {
       payload = await this.jwt.verifyAsync<{ sub?: unknown; igAccountId?: unknown; kind?: unknown }>(token);
@@ -92,8 +92,9 @@ export class AuthService {
       if (typeof payload.igAccountId !== 'string') throw new UnauthorizedException('로그인이 필요합니다');
       const account = await this.prisma.igAccount.findFirst({ where: { id: payload.igAccountId, userId: user.id, status: 'CONNECTED' } });
       if (!account) throw new UnauthorizedException('로그인이 필요합니다');
+      return { user: publicUser(user), igAccountId: payload.igAccountId };
     }
-    return publicUser(user);
+    return { user: publicUser(user), igAccountId: null };
   }
 
   async issueInstagramSession(userId: string, igAccountId: string): Promise<string> {

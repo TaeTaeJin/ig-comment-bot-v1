@@ -375,3 +375,53 @@ test('isUserFollowBusiness: 필드가 없으면 null (false 로 단정하지 않
 
   assert.equal(await client.isUserFollowBusiness('igsid_1'), null);
 });
+
+test('listMedia는 최근 50개를 요청하고 썸네일·누락 항목을 정규화한다', async () => {
+  const calls: Call[] = [];
+  const client = new InstagramApiClient({
+    igUserId: IG_USER_ID,
+    accessToken: ACCESS_TOKEN,
+    fetchImpl: fakeFetch(calls, jsonResponse(200, { data: [
+      { id: 'm1', permalink: 'https://www.instagram.com/p/A/', caption: '사전예약', media_type: 'IMAGE', media_url: 'https://cdn/a.jpg', timestamp: '2026-11-01T00:00:00+0000' },
+      { id: 'm2', permalink: 'https://www.instagram.com/reel/B/', media_type: 'VIDEO', media_url: 'https://cdn/b.mp4', thumbnail_url: 'https://cdn/b.jpg' },
+      { id: 'm3', permalink: 'https://www.instagram.com/reel/C/', media_type: 'VIDEO', media_url: 'https://cdn/c.mp4' },
+      { id: 'no-permalink' },
+    ] })),
+  });
+  const media = await client.listMedia();
+  assert.equal(calls.length, 1);
+  const url = new URL(calls[0]!.url);
+  assert.equal(url.pathname, '/v25.0/me/media');
+  assert.equal(url.searchParams.get('limit'), '50');
+  assert.match(url.searchParams.get('fields') ?? '', /permalink/);
+  assert.equal((calls[0]!.init.headers as Record<string, string>).Authorization, `Bearer ${ACCESS_TOKEN}`);
+  assert.deepEqual([...media], [
+    { id: 'm1', permalink: 'https://www.instagram.com/p/A/', caption: '사전예약', mediaType: 'IMAGE', thumbnailUrl: 'https://cdn/a.jpg', timestamp: '2026-11-01T00:00:00+0000' },
+    { id: 'm2', permalink: 'https://www.instagram.com/reel/B/', caption: null, mediaType: 'VIDEO', thumbnailUrl: 'https://cdn/b.jpg', timestamp: null },
+    { id: 'm3', permalink: 'https://www.instagram.com/reel/C/', caption: null, mediaType: 'VIDEO', thumbnailUrl: null, timestamp: null },
+  ]);
+});
+
+test('listMedia 실패는 InstagramApiError로 던진다', async () => {
+  const client = new InstagramApiClient({
+    igUserId: IG_USER_ID,
+    accessToken: ACCESS_TOKEN,
+    fetchImpl: fakeFetch([], jsonResponse(401, { error: { message: 'expired', code: 190 } })),
+  });
+  await assert.rejects(client.listMedia(), (error: unknown) => error instanceof InstagramApiError && error.code === 190 && !error.retryable);
+});
+
+test('listMedia는 https가 아닌 URL과 instagram.com 밖의 permalink를 버린다', async () => {
+  const client = new InstagramApiClient({
+    igUserId: IG_USER_ID,
+    accessToken: ACCESS_TOKEN,
+    fetchImpl: fakeFetch([], jsonResponse(200, { data: [
+      { id: 'js', permalink: 'javascript:alert(1)' },
+      { id: 'http', permalink: 'http://www.instagram.com/p/A/' },
+      { id: 'evil', permalink: 'https://instagram.com.evil.test/p/A/' },
+      { id: 'ok', permalink: 'https://instagram.com/p/B/', media_type: 'IMAGE', media_url: 'javascript:alert(1)', thumbnail_url: 'data:image/png;base64,x' },
+    ] })),
+  });
+  const media = await client.listMedia();
+  assert.deepEqual([...media].map(m => [m.id, m.thumbnailUrl]), [['ok', null]]);
+});

@@ -25,6 +25,63 @@ export type InstagramApiClientOptions = {
   fetchImpl?: typeof fetch;
 };
 
+export type InstagramMedia = {
+  id: string;
+  permalink: string;
+  caption: string | null;
+  mediaType: string;
+  /** 동영상은 thumbnail_url, 이미지·캐러셀은 media_url. 없을 수 있습니다. */
+  thumbnailUrl: string | null;
+  timestamp: string | null;
+};
+
+type RawMedia = {
+  id?: unknown;
+  permalink?: unknown;
+  caption?: unknown;
+  media_type?: unknown;
+  media_url?: unknown;
+  thumbnail_url?: unknown;
+  timestamp?: unknown;
+};
+
+const str = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+
+/**
+ * 웹이 그대로 `<a href>`·`<img src>` 에 넣는 값입니다. https 가 아니면 버려서
+ * `javascript:` 같은 스킴이 저장·렌더링될 여지를 없앱니다. permalink 는 instagram.com 만.
+ */
+function httpsUrl(value: unknown, hostPattern?: RegExp): string | null {
+  const raw = str(value);
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:') return null;
+    if (hostPattern && !hostPattern.test(url.hostname)) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+const INSTAGRAM_HOST = /^(www\.)?instagram\.com$/;
+
+/** id·permalink 가 없는 항목은 고를 수도, 저장할 수도 없으니 버립니다. */
+function toMedia(raw: RawMedia): InstagramMedia[] {
+  const id = str(raw.id);
+  const permalink = httpsUrl(raw.permalink, INSTAGRAM_HOST);
+  if (!id || !permalink) return [];
+  const mediaType = str(raw.media_type) ?? 'UNKNOWN';
+  return [{
+    id,
+    permalink,
+    caption: str(raw.caption),
+    mediaType,
+    thumbnailUrl: httpsUrl(raw.thumbnail_url) ?? (mediaType === 'VIDEO' ? null : httpsUrl(raw.media_url)),
+    timestamp: str(raw.timestamp),
+  }];
+}
+
 const DEFAULT_API_VERSION = 'v25.0';
 const BASE_URL = 'https://graph.instagram.com';
 
@@ -80,6 +137,23 @@ export class InstagramApiClient {
     if (!res.ok) throw await toApiError(res, 'replyToComment');
     const body = (await res.json()) as { id?: string };
     return { id: body.id ?? '' };
+  }
+
+  /**
+   * 내 게시글 최근 50개 (docs/meta-api.md §5).
+   *
+   * URL shortcode → media ID 역산은 신뢰할 수 없어서 쓰지 않습니다. 화면은 이 목록에서
+   * 고르게 하고, 저장할 때도 서버가 이 목록으로 소유를 확인합니다.
+   * 보관(archive)된 게시물은 여기서 빠지므로 Campaign 쪽에 permalink·caption·thumbnail 을
+   * 비정규화해 둡니다.
+   */
+  async listMedia(): Promise<InstagramMedia[]> {
+    const fields = 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp';
+    const url = `${BASE_URL}/${this.apiVersion}/me/media?fields=${fields}&limit=50`;
+    const res = await this.request(url, { method: 'GET' }, 'listMedia');
+    if (!res.ok) throw await toApiError(res, 'listMedia');
+    const body = (await res.json()) as { data?: RawMedia[] };
+    return (body.data ?? []).flatMap(toMedia);
   }
 
   /** 토큰 유효성 확인용. */
