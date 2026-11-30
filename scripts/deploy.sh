@@ -14,7 +14,7 @@ fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 
-for var in AWS_PROFILE AWS_REGION STACK_NAME ARTIFACT_BUCKET PRIVACY_CONTACT_EMAIL; do
+for var in AWS_PROFILE AWS_REGION STACK_NAME ARTIFACT_BUCKET PRIVACY_CONTACT_EMAIL INSTAGRAM_APP_ID; do
   if [[ -z "${!var:-}" ]]; then
     echo "error: $var is not set in $ENV_FILE" >&2
     exit 1
@@ -41,12 +41,41 @@ echo "==> Packaging (uploading Lambda code to s3://$ARTIFACT_BUCKET)"
   --s3-bucket "$ARTIFACT_BUCKET" \
   --output-template-file packaged.yaml
 
-echo "==> Deploying stack $STACK_NAME"
-"${AWS[@]}" cloudformation deploy \
-  --template-file packaged.yaml \
-  --stack-name "$STACK_NAME" \
-  --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
-  --parameter-overrides "Environment=${ENVIRONMENT}" "PrivacyContactEmail=${PRIVACY_CONTACT_EMAIL}"
+output() {
+  "${AWS[@]}" cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --query "Stacks[0].Outputs[?OutputKey==\`$1\`].OutputValue" \
+    --output text
+}
+
+deploy_stack() {
+  echo "==> Deploying stack $STACK_NAME (PublicOrigin=${1:-<empty>})"
+  "${AWS[@]}" cloudformation deploy \
+    --template-file packaged.yaml \
+    --stack-name "$STACK_NAME" \
+    --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND \
+    --no-fail-on-empty-changeset \
+    --parameter-overrides "Environment=${ENVIRONMENT}" "PrivacyContactEmail=${PRIVACY_CONTACT_EMAIL}" \
+      "InstagramAppId=${INSTAGRAM_APP_ID}" "PublicOrigin=${1}"
+}
+
+# PUBLIC_ORIGIN is the CloudFront URL, which only exists after the first deploy and
+# can't be referenced from the Lambda env inside the template (cycle). So: deploy with
+# what deploy.env has, and if the stack's WebUrl differs, deploy once more with it.
+PUBLIC_ORIGIN="${PUBLIC_ORIGIN:-}"
+deploy_stack "$PUBLIC_ORIGIN"
+WEB_URL=$(output WebUrl)
+if [[ "$WEB_URL" != "$PUBLIC_ORIGIN" ]]; then
+  echo "==> PUBLIC_ORIGIN ('${PUBLIC_ORIGIN}') != stack WebUrl ('${WEB_URL}'); redeploying with it"
+  PUBLIC_ORIGIN="$WEB_URL"
+  deploy_stack "$PUBLIC_ORIGIN"
+  echo
+  echo "!!  Add this line to $ENV_FILE so the next deploy is a single pass:"
+  echo "!!    PUBLIC_ORIGIN=$WEB_URL"
+  echo "!!  and register this redirect URI in the Meta app (Instagram Business Login):"
+  echo "!!    $WEB_URL/oauth/instagram/callback"
+  echo
+fi
 
 echo "==> Outputs"
 "${AWS[@]}" cloudformation describe-stacks \
@@ -54,19 +83,50 @@ echo "==> Outputs"
   --query 'Stacks[0].Outputs' \
   --output table
 
+echo "==> Building web"
+pnpm -F @ig/web build
+WEB_BUCKET=$(output WebBucketName)
+DISTRIBUTION_ID=$(output WebDistributionId)
+
+echo "==> Uploading web to s3://$WEB_BUCKET"
+# Hashed assets are immutable; index.html must be revalidated so a deploy shows up.
+# Upload assets first so a browser never gets an index.html pointing at missing files.
+"${AWS[@]}" s3 sync apps/web/dist "s3://$WEB_BUCKET" --exclude index.html \
+  --cache-control 'public,max-age=31536000,immutable'
+"${AWS[@]}" s3 cp apps/web/dist/index.html "s3://$WEB_BUCKET/index.html" \
+  --cache-control 'no-cache' --content-type 'text/html; charset=utf-8'
+# Old hashed assets are left in place on purpose: tabs opened before this deploy still
+# reference them. They are a few hundred KB each.
+"${AWS[@]}" cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" \
+  --paths /index.html / --query 'Invalidation.Id' --output text
+
 # A green CloudFormation deploy says nothing about whether the function can boot.
 # The first deploy came up CREATE_COMPLETE and returned 502 on every request
 # (Runtime.CallbackHandlerDeprecated — a handler arity the bundler can't catch).
 # One curl closes that gap for every init-time failure, not just that one.
+# The CloudFront checks catch routing mistakes: an API path served by S3 (HTML),
+# or an SPA rewrite swallowing API errors.
 echo "==> Smoke test"
-FUNCTION_URL=$("${AWS[@]}" cloudformation describe-stacks \
-  --stack-name "$STACK_NAME" \
-  --query 'Stacks[0].Outputs[?OutputKey==`ApiFunctionUrl`].OutputValue' \
-  --output text)
-STATUS=$(curl -s -o /dev/null -w '%{http_code}' "${FUNCTION_URL%/}/health")
-if [[ "$STATUS" != "200" ]]; then
-  echo "error: GET ${FUNCTION_URL%/}/health returned $STATUS (expected 200)." >&2
+FUNCTION_URL=$(output ApiFunctionUrl)
+failed=0
+check() { # url expected-status expected-content-type-prefix
+  local result status type
+  result=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$1")
+  status="${result%% *}"; type="${result#* }"
+  if [[ "$status" != "$2" || "$type" != "$3"* ]]; then
+    echo "FAIL $1 -> $status $type (expected $2 $3*)" >&2
+    failed=1
+  else
+    echo "ok   $1 -> $status $type"
+  fi
+}
+check "${FUNCTION_URL%/}/health" 200 application/json
+check "$WEB_URL/health" 200 application/json
+check "$WEB_URL/" 200 text/html
+check "$WEB_URL/dashboard" 200 text/html
+check "$WEB_URL/api/auth/me" 401 application/json
+if [[ "$failed" != 0 ]]; then
+  echo "error: smoke test failed. CloudFront can take a few minutes after the first create." >&2
   echo "       ${AWS[*]} logs tail /aws/lambda/ig-comment-bot-${ENVIRONMENT}-Api --since 5m" >&2
   exit 1
 fi
-echo "GET ${FUNCTION_URL%/}/health -> 200"
