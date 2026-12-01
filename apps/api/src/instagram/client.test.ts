@@ -310,6 +310,27 @@ test('getSubscribedFields: 공용 앱의 필드만 확인한다', async () => {
   assert.deepEqual([...await client.getSubscribedFields('ours')], ['messages']);
 });
 
+test('getSubscribedFields: 앱 ID 가 맞는 항목이 없고 항목이 하나뿐이면 그것을 우리 앱으로 본다', async () => {
+  const client = new InstagramApiClient({
+    igUserId: 'ig-1', accessToken: 'tok',
+    fetchImpl: async () => new Response(JSON.stringify({ data: [
+      { id: 'parent-meta-app', subscribed_fields: ['comments', 'messages'] },
+    ] }), { status: 200 }),
+  });
+  assert.deepEqual([...await client.getSubscribedFields('instagram-app-id')], ['comments', 'messages']);
+});
+
+test('getSubscribedFields: 앱 ID 가 맞는 항목이 없고 여럿이면 남의 앱 구독으로 통과시키지 않는다', async () => {
+  const client = new InstagramApiClient({
+    igUserId: 'ig-1', accessToken: 'tok',
+    fetchImpl: async () => new Response(JSON.stringify({ data: [
+      { id: 'third-party-tool', subscribed_fields: ['comments', 'messages'] },
+      { id: 'parent-meta-app', subscribed_fields: ['messages'] },
+    ] }), { status: 200 }),
+  });
+  assert.deepEqual([...await client.getSubscribedFields('instagram-app-id')], []);
+});
+
 // ── 공개 대댓글 ───────────────────────────────────────────────────
 
 test('replyToComment: /{commentId}/replies 로 message 를 POST 한다', async () => {

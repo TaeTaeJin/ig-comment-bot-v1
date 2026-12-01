@@ -53,7 +53,14 @@ export async function verifiedCredentials(
     : await oauthConfig();
   await client.subscribeApp();
   const fields = await client.getSubscribedFields(appId);
-  if (!['comments', 'messages'].every(field => fields.includes(field))) throw new Error('subscription_missing');
+  if (!['comments', 'messages'].every(field => fields.includes(field))) {
+    // 필드 이름과 앱 ID 만 남깁니다(토큰·본문 없음). 필터 없이 다시 읽어서 "앱 레벨 구독 누락"과
+    // "subscribed_apps 가 돌려준 앱 ID 가 우리 설정과 다름"을 로그만으로 구분할 수 있게 합니다.
+    // 진단용 재조회가 실패해도 사용자에게는 원래 오류(subscription_missing)를 돌려줍니다.
+    const unfiltered = await client.getSubscribedFields().catch(() => null);
+    console.warn('subscription_missing', { appId, matched: fields, unfiltered });
+    throw new Error('subscription_missing');
+  }
 
   const key = options.masterKey ?? await getMasterKey();
   const parentAppSecret = options.parentAppSecret ?? await metaParentAppSecret();

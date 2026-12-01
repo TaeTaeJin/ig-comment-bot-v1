@@ -204,13 +204,22 @@ export class InstagramApiClient {
    * Meta 가 조용히 버리면서도 `{"success":true}` 를 돌려줍니다 — 실제로 `comments` 가
    * 빠진 채 "성공" 을 받고 웹훅이 한 건도 안 오는 일을 겪었습니다. 호출 뒤 이걸로
    * 되읽어서 확인해야 합니다 (docs/meta-api.md §1-6).
+   *
+   * `appId` 와 `id` 가 맞는 항목이 있으면 그 항목만 봅니다. Instagram 비즈니스 로그인 앱은 이
+   * 응답에 Instagram 앱 ID 가 아닌 값을 싣는 것을 실서비스에서 확인했습니다 (docs/meta-api.md §1.2).
+   * 맞는 항목이 없을 때는 **항목이 하나뿐일 때만** 그것을 우리 앱으로 봅니다 — 방금 우리 토큰으로
+   * 구독했으니 우리 앱은 반드시 목록에 있습니다. 여럿이면 남의 앱 구독을 우리 것으로 착각할 수
+   * 있어 빈 배열을 돌려줍니다(호출자가 subscription_missing 으로 멈춤).
    */
   async getSubscribedFields(appId?: string): Promise<string[]> {
     const url = `${BASE_URL}/${this.apiVersion}/me/subscribed_apps`;
     const res = await this.request(url, { method: 'GET' }, 'getSubscribedFields');
     if (!res.ok) throw await toApiError(res, 'getSubscribedFields');
     const body = (await res.json()) as { data?: { id?: string; subscribed_fields?: string[] }[] };
-    return body.data?.filter(d => !appId || d.id === appId).flatMap((d) => d.subscribed_fields ?? []) ?? [];
+    const apps = body.data ?? [];
+    const ours = appId ? apps.filter(d => d.id === appId) : [];
+    const matched = ours.length > 0 ? ours : apps.length === 1 ? apps : [];
+    return matched.flatMap(d => d.subscribed_fields ?? []);
   }
 
   private async postMessage(body: unknown, context: string): Promise<SendMessageResult> {

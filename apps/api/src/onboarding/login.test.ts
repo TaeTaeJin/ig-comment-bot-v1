@@ -18,7 +18,8 @@ function fixture(status = 'CONNECTED', ownerStatus = 'ACTIVE', fields = ['commen
   const options = { masterKey: key, appId: 'app', appSecret: 'app-secret', client: {
     getMe: async () => { calls.push('me'); return { userId: 'ig-1', username: 'renamed-user' }; },
     subscribeApp: async () => { calls.push('subscribe'); },
-    getSubscribedFields: async (appId?: string) => { assert.equal(appId, 'app'); calls.push('verify'); return fields; },
+    // 실패 경로는 진단 로그용으로 appId 없이 한 번 더 읽습니다.
+    getSubscribedFields: async (appId?: string) => { if (appId !== undefined) assert.equal(appId, 'app'); calls.push('verify'); return fields; },
   } };
   return { db, options, writes, calls, account };
 }
