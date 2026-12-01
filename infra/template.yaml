@@ -47,6 +47,19 @@ Globals:
         INSTAGRAM_APP_ID: !Ref InstagramAppId
         PUBLIC_ORIGIN: !Ref PublicOrigin
 
+# AWS-managed CloudFront policy IDs, written once. scripts/deploy.sh resolves
+# each `<Kind>PolicyId: <uuid>` line here before deploying, because CloudFront
+# only rejects a wrong ID after ~10 minutes of stack update and a rollback.
+Mappings:
+  ManagedPolicy:
+    Web:
+      CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6            # Managed-CachingOptimized
+      ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy (HSTS, nosniff, frame, referrer)
+    Api:
+      CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad            # Managed-CachingDisabled
+      OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac    # Managed-AllViewerExceptHostHeader
+      ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+
 Resources:
   # ── SQS ─────────────────────────────────────────────────────────
   EventDlq:
@@ -214,8 +227,8 @@ Resources:
           TargetOriginId: web
           ViewerProtocolPolicy: redirect-to-https
           Compress: true
-          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6  # Managed-CachingOptimized
-          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy (HSTS, nosniff, frame, referrer)
+          CachePolicyId: !FindInMap [ManagedPolicy, Web, CachePolicyId]
+          ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Web, ResponseHeadersPolicyId]
           FunctionAssociations:
             - EventType: viewer-request
               FunctionARN: !GetAtt SpaRewriteFunction.FunctionMetadata.FunctionARN
@@ -229,54 +242,54 @@ Resources:
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+            CachePolicyId: !FindInMap [ManagedPolicy, Api, CachePolicyId]
+            OriginRequestPolicyId: !FindInMap [ManagedPolicy, Api, OriginRequestPolicyId]
+            ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Api, ResponseHeadersPolicyId]
           - PathPattern: /oauth/*
             TargetOriginId: api
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+            CachePolicyId: !FindInMap [ManagedPolicy, Api, CachePolicyId]
+            OriginRequestPolicyId: !FindInMap [ManagedPolicy, Api, OriginRequestPolicyId]
+            ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Api, ResponseHeadersPolicyId]
           - PathPattern: /webhook/*
             TargetOriginId: api
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+            CachePolicyId: !FindInMap [ManagedPolicy, Api, CachePolicyId]
+            OriginRequestPolicyId: !FindInMap [ManagedPolicy, Api, OriginRequestPolicyId]
+            ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Api, ResponseHeadersPolicyId]
           - PathPattern: /privacy
             TargetOriginId: api
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+            CachePolicyId: !FindInMap [ManagedPolicy, Api, CachePolicyId]
+            OriginRequestPolicyId: !FindInMap [ManagedPolicy, Api, OriginRequestPolicyId]
+            ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Api, ResponseHeadersPolicyId]
           - PathPattern: /data-deletion
             TargetOriginId: api
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+            CachePolicyId: !FindInMap [ManagedPolicy, Api, CachePolicyId]
+            OriginRequestPolicyId: !FindInMap [ManagedPolicy, Api, OriginRequestPolicyId]
+            ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Api, ResponseHeadersPolicyId]
           - PathPattern: /health
             TargetOriginId: api
             ViewerProtocolPolicy: redirect-to-https
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5ccb6e7d6e          # Managed-CachingDisabled
-            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
-            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03  # Managed-SecurityHeadersPolicy
+            CachePolicyId: !FindInMap [ManagedPolicy, Api, CachePolicyId]
+            OriginRequestPolicyId: !FindInMap [ManagedPolicy, Api, OriginRequestPolicyId]
+            ResponseHeadersPolicyId: !FindInMap [ManagedPolicy, Api, ResponseHeadersPolicyId]
 
 Outputs:
   ApiFunctionUrl:
