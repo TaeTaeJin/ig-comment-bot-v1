@@ -141,21 +141,37 @@ Event 테이블에는 모든 분기가 기록됩니다(불변식 5). 이를 그�
 ### 마일스톤 2 — AWS 배포 (기존 dev 스택 갱신)
 
 1. `ops/deploy.env`
-   - [ ] `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` 입력 (Meta 앱 → Instagram → API setup with Instagram business login)
-   - [ ] `META_PARENT_APP_SECRET`은 필요한 구성일 때만
-   - [ ] `PUBLIC_ORIGIN`은 비워 둠, `WEB_BUCKET`·`CLOUDFRONT_DISTRIBUTION_ID` 줄은 삭제 (스택 출력에서 읽음)
-   - [ ] 배포 전용 IAM 유저에 S3·CloudFront 권한이 없으면 `AWS_PROFILE`을 관리자 프로필로 바꿈
+   - [x] `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` 입력 (Meta 앱 → Instagram → API setup with Instagram business login).
+     **앱 설정 > 기본의 Meta 앱 ID·시크릿이 아닙니다** — 처음에 그 값을 넣어 "Invalid platform app"이 났습니다.
+     같은 페이지 "Instagram 비즈니스 로그인 설정"의 퍼가기 URL `client_id`와 같아야 합니다
+   - [x] `META_PARENT_APP_SECRET`은 필요한 구성일 때만 (이번엔 불필요)
+   - [x] `PUBLIC_ORIGIN`은 비워 둠, `WEB_BUCKET`·`CLOUDFRONT_DISTRIBUTION_ID` 줄은 삭제 (스택 출력에서 읽음)
+   - [x] 배포 전용 IAM 유저에 이미 `ig-comment-bot-*` S3·CloudFront 권한이 있었음. 관리자 프로필 불필요
 2. [ ] AWS Budgets 월 알림 설정(콘솔). 빈도 제한이 없는 동안의 비용 안전장치
-3. [ ] 큐와 DLQ 비우기 — 큐 계약 v1은 구버전과 호환되지 않음
-   `aws sqs get-queue-attributes --queue-url <url> --attribute-names ApproximateNumberOfMessages`
-4. [ ] `prisma migrate status` → `prisma migrate deploy` (UNPOOLED URL, 인자 대신 env로)
-5. [ ] `scripts/create-secret.sh` — 출력이 `DATABASE_URL, MASTER_KEY, INSTAGRAM_APP_SECRET[, META_PARENT_APP_SECRET]`인지 확인
-6. [ ] `scripts/deploy.sh` — 첫 CloudFront 생성은 5~15분. 2-pass 후 안내된 `PUBLIC_ORIGIN=` 줄을 `ops/deploy.env`에 추가
-7. [ ] Meta 앱: redirect URI `<WebUrl>/oauth/instagram/callback`, 개인정보처리방침 `<WebUrl>/privacy`, 데이터 삭제 `<WebUrl>/data-deletion`.
+3. [x] 큐와 DLQ 비우기 — 둘 다 0건이었음
+4. [x] `prisma migrate status` → `prisma migrate deploy`. **dev DB가 4개 뒤처져 있었습니다**
+   (onboarding_requests, oauth_state, instagram_users, oauth_login). 전부 테이블 추가·NOT NULL 완화라 구버전 코드와 호환
+5. [x] `scripts/create-secret.sh` — `DATABASE_URL, MASTER_KEY, INSTAGRAM_APP_SECRET`
+6. [x] `scripts/deploy.sh` — 2-pass 후 `PUBLIC_ORIGIN=`을 `ops/deploy.env`에 추가
+7. [x] Meta 앱: redirect URI는 **"API setup with Instagram business login" → Instagram 비즈니스 로그인 설정**에 넣습니다.
+   "Facebook 로그인" 쪽 구성 화면(시스템 사용자 토큰·`instagram_basic` 권한)이나 고급 설정의
+   "리디렉션 공유 허용 리스트"가 아닙니다. 개인정보처리방침·데이터 삭제 URL은 앱 설정 > 기본.
    **webhook callback URL은 기존 Function URL 그대로**
-8. [ ] 스모크 5종 통과 확인. 실패하면 `aws logs tail /aws/lambda/ig-comment-bot-dev-Api --since 5m`
+8. [x] 스모크 5종 통과. 실패하면 `aws logs tail /aws/lambda/ig-comment-bot-dev-Api --since 5m`
 
-롤백: 이전 커밋에서 `scripts/deploy.sh`를 다시 실행합니다. 이번 변경에 새 DB 마이그레이션은 없습니다.
+롤백: 이전 커밋에서 `scripts/deploy.sh`를 다시 실행합니다. 위 마이그레이션은 되돌리지 않아도 구버전이 동작합니다.
+
+### 배포에서 실제로 막힌 것 (2026-12-01)
+
+| 증상 | 원인 | 고친 것 |
+|---|---|---|
+| 스택 업데이트 10분 뒤 롤백: "The specified cache policy does not exist" | 템플릿의 Managed-CachingDisabled ID 오타(6곳에 복사) | ID를 `Mappings` 한 곳으로 모음. `deploy.sh`가 배포 전에 모든 정책 ID를 AWS에 조회(실패 시 CLI 메시지 그대로 출력) |
+| 로그인: "Invalid platform app" | `INSTAGRAM_APP_ID`에 Instagram 앱 ID가 아닌 값 | 퍼가기 URL의 `client_id`로 교체, 시크릿도 Instagram 앱 시크릿으로 교체 |
+| 로그인 후 `subscription_missing` | `subscribed_apps` 응답의 `id`가 Instagram 앱 ID가 아님(별도 17자리). ID 필터에 아무것도 안 걸림 | 맞는 항목이 없으면 **항목이 하나일 때만** 우리 앱으로 간주(`docs/meta-api.md` §1.2). 실패 경로에 진단 로그 |
+| (발견) 기존 계정 토큰 만료 — 댓글→DM이 멈춰 있었음 | Meta 세션 무효화 | 재로그인으로 새 토큰 저장 |
+
+원인을 추측으로 고치지 않고, 실패 경로에만 필드명·앱 ID 로그 한 줄을 넣어 배포 → 재현 → 로그로 확정했습니다.
+진단용 일회성 스크립트는 저장소에 넣지 않았습니다.
 
 ### 마일스톤 3 — 실계정 테스트
 

@@ -55,6 +55,23 @@
 **순서**: 대시보드에서 Callback URL 등록 + 필드 구독을 **먼저** 끝내고 그다음 스크립트를
 돌린다. 반대로 하면 위 상태가 된다. 이미 그렇게 된 계정은 스크립트를 다시 돌리면 복구된다.
 
+### 1.2 `subscribed_apps` 의 `id` 는 Instagram 앱 ID 가 아니다 (2026-12-01 배포에서 당함)
+
+되읽은 응답에서 **Instagram 앱 ID 와 같은 `id` 를 가진 항목만** 보도록 걸러냈더니, 구독이
+`comments`·`messages` 둘 다 정상인데도 아무 항목도 걸리지 않아 OAuth 로그인이
+`subscription_missing` 으로 막혔다. 진단 로그:
+
+```jsonc
+{ "appId": "<Instagram 앱 ID>", "matched": [], "unfiltered": ["comments", "messages"] }
+```
+
+되읽은 `id` 는 Instagram 앱 ID 도, 처음 잘못 넣었던 ID 도 아닌 별도의 17자리 값이었다.
+
+**대응**: `getSubscribedFields(appId)` 는 `id` 가 맞는 항목이 있으면 그것만 본다. 없으면 **항목이
+하나뿐일 때만** 그것을 우리 앱으로 본다 — 방금 우리 토큰으로 구독했으니 우리 앱은 반드시 목록에
+있다. 여럿이면 다른 앱(고객이 연결한 외부 도구)의 구독을 우리 것으로 착각할 수 있어 통과시키지
+않는다. 실패하면 거르기 전 필드를 `subscription_missing` 경고 로그로 남긴다(필드명·앱 ID 만).
+
 ### 필요 권한
 ```
 instagram_business_basic
