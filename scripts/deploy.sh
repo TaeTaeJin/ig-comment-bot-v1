@@ -32,6 +32,24 @@ fi
 
 AWS=(aws --profile "$AWS_PROFILE" --region "$AWS_REGION")
 
+# CloudFront only rejects a wrong managed policy ID after ~10 minutes of stack
+# update and a rollback. Resolve every ID in the template's Mappings first.
+echo "==> Checking CloudFront policy IDs"
+while read -r kind id; do
+  case "$kind" in
+    CachePolicyId:) sub=get-cache-policy ;;
+    OriginRequestPolicyId:) sub=get-origin-request-policy ;;
+    ResponseHeadersPolicyId:) sub=get-response-headers-policy ;;
+  esac
+  # Keep the CLI's message: expired credentials or a missing permission fail
+  # here too, and must not read as a wrong ID.
+  if ! err=$("${AWS[@]}" cloudfront "$sub" --id "$id" 2>&1 >/dev/null); then
+    echo "error: could not resolve infra/template.yaml $kind $id:" >&2
+    echo "$err" >&2
+    exit 1
+  fi
+done < <(grep -oE '(Cache|OriginRequest|ResponseHeaders)PolicyId: [0-9a-f-]{36}' infra/template.yaml | sort -u)
+
 echo "==> Bundling Lambda functions (esbuild, environment: $ENVIRONMENT)"
 pnpm -F @ig/api build:lambda
 
